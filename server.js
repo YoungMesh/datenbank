@@ -1,8 +1,10 @@
 // ============================================================================
 // BECKER SOLINGEN – BACKEND API (Node.js + Express + PostgreSQL)
-// Verbindet index.html (Frontend) sicher mit becker_solingen_postgres.sql
+// Inklusive automatischem Datenbank-Setup beim ersten Start auf Render
 // ============================================================================
 require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcrypt');
@@ -12,14 +14,43 @@ const { Pool } = require('pg');
 const app = express();
 app.use(cors());
 app.use(express.json());
-app.use(express.static('public')); // Hier liegt eure index.html
+app.use(express.static(path.join(__dirname, 'public')));
 
-// 1. Datenbankverbindung (Zugangsdaten aus .env)
+// 1. Datenbankverbindung (Render benötigt SSL für interne/externe Verbindungen)
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL, // z.B. postgres://user:passwort@localhost:5432/becker_solingen
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost')
+    ? { rejectUnauthorized: false }
+    : false
 });
 
-const JWT_SECRET = process.env.JWT_SECRET || 'bitte-in-env-durch-sicheren-schluessel-ersetzen';
+const JWT_SECRET = process.env.JWT_SECRET || 'BeckerSolingenPortal2026!';
+
+// Automatisches Initialisieren der Tabellen beim Serverstart, falls noch leer
+async function initDatabase() {
+  if (!process.env.DATABASE_URL) {
+    console.warn('WARNUNG: DATABASE_URL ist nicht gesetzt!');
+    return;
+  }
+  try {
+    const check = await pool.query("SELECT to_regclass('public.mitarbeiter') AS tabelle;");
+    if (!check.rows[0].tabelle) {
+      console.log('Datenbank ist noch leer – spiele becker_solingen_postgres.sql ein...');
+      const sqlPath = path.join(__dirname, 'becker_solingen_postgres.sql');
+      const sql = fs.readFileSync(sqlPath, 'utf8');
+      await pool.query(sql);
+
+      // Echtes Passwort "Becker2026!" für die 5 Test-Mitarbeiter setzen
+      const hash = await bcrypt.hash('Becker2026!', 12);
+      await pool.query('UPDATE mitarbeiter SET passwort_hash = $1', [hash]);
+      console.log('Tabellen & 5 Demo-Mitarbeiter erfolgreich angelegt (Start-Passwort: Becker2026!)');
+    } else {
+      console.log('Datenbank-Tabellen sind bereits vorhanden.');
+    }
+  } catch (err) {
+    console.error('Fehler bei der Datenbank-Initialisierung:', err.message);
+  }
+}
 
 // Middleware: Prüft bei jedem Aufruf, ob der Mitarbeiter eingeloggt ist
 function authMiddleware(req, res, next) {
@@ -75,10 +106,44 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// 3. ALLE AKTIVEN MITARBEITER LADEN (Für Zuweisungs-Dropdown der Vorgesetzten)
+// 3. NEUREGISTRIERUNG EINES MITARBEITERS
+app.post('/api/register', async (req, res) => {
+  const { vorname, nachname, email, passwort, rolle, abteilung_id } = req.body;
+  if (!vorname || !nachname || !email || !passwort) {
+    return res.status(400).json({ error: 'Bitte alle Pflichtfelder ausfüllen' });
+  }
+  try {
+    const hash = await bcrypt.hash(passwort, 12);
+    const pnr = 'BS-' + Math.floor(3000 + Math.random() * 6999);
+    const sicherRolle = rolle === 'vorgesetzter' ? 'vorgesetzter' : 'mitarbeiter';
+
+    const insert = await pool.query(
+      `INSERT INTO mitarbeiter (personalnummer, vorname, nachname, email, passwort_hash, rolle, abteilung_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING id, personalnummer, vorname, nachname, email, rolle`,
+      [pnr, vorname.trim(), nachname.trim(), email.trim(), hash, sicherRolle, abteilung_id || null]
+    );
+
+    const user = insert.rows[0];
+    const token = jwt.sign(
+      { id: user.id, rolle: user.rolle, name: `${user.vorname} ${user.nachname}` },
+      JWT_SECRET,
+      { expiresIn: '12h' }
+    );
+    res.status(201).json({ token, user });
+  } catch (err) {
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Diese E-Mail-Adresse ist bereits registriert' });
+    }
+    console.error(err);
+    res.status(500).json({ error: 'Registrierung fehlgeschlagen' });
+  }
+});
+
+// 4. ALLE AKTIVEN MITARBEITER & ABTEILUNGEN LADEN
 app.get('/api/mitarbeiter', authMiddleware, async (req, res) => {
   const result = await pool.query(
-    `SELECT m.id, m.vorname, m.nachname, m.rolle, a.name AS abteilung
+    `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle, a.name AS abteilung
      FROM mitarbeiter m
      LEFT JOIN abteilungen a ON m.abteilung_id = a.id
      WHERE m.aktiv = TRUE
@@ -87,13 +152,17 @@ app.get('/api/mitarbeiter', authMiddleware, async (req, res) => {
   res.json(result.rows);
 });
 
-// 4. AUFGABEN LADEN (Nutzt direkt unsere Datenbank-View v_aufgaben_uebersicht)
+app.get('/api/abteilungen', async (req, res) => {
+  const result = await pool.query('SELECT id, name, kuerzel FROM abteilungen ORDER BY name ASC');
+  res.json(result.rows);
+});
+
+// 5. AUFGABEN LADEN (Nutzt direkt unsere Datenbank-View v_aufgaben_uebersicht)
 app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   try {
     let query = 'SELECT * FROM v_aufgaben_uebersicht';
     let params = [];
 
-    // Normale Mitarbeiter sehen nur ihre eigenen Aufgaben; Vorgesetzte sehen alle
     if (req.user.rolle !== 'vorgesetzter') {
       query += ' WHERE empfaenger_id = $1';
       params.push(req.user.id);
@@ -108,11 +177,10 @@ app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   }
 });
 
-// 5. NEUE AUFGABE ERSTELLEN (Selbst festgelegt oder vom Vorgesetzten erteilt)
+// 6. NEUE AUFGABE ERSTELLEN (Selbst festgelegt oder vom Vorgesetzten erteilt)
 app.post('/api/aufgaben', authMiddleware, async (req, res) => {
   const { titel, beschreibung, prioritaet, zugewiesen_an_id, faellig_am } = req.body;
 
-  // Sicherheitsregel: Nur Vorgesetzte dürfen Aufgaben an andere Mitarbeiter erteilen
   const zielMitarbeiterId =
     req.user.rolle === 'vorgesetzter' && zugewiesen_an_id
       ? Number(zugewiesen_an_id)
@@ -137,7 +205,7 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
   }
 });
 
-// 6. STATUS ÄNDERN (z. B. auf "erledigt" setzen -> Trigger setzt erledigt_am)
+// 7. STATUS ÄNDERN (z. B. auf "erledigt" setzen -> Trigger setzt erledigt_am)
 app.patch('/api/aufgaben/:id/status', authMiddleware, async (req, res) => {
   const { status } = req.body;
   const aufgabeId = Number(req.params.id);
@@ -163,7 +231,7 @@ app.patch('/api/aufgaben/:id/status', authMiddleware, async (req, res) => {
   }
 });
 
-// 7. AUFGABE LÖSCHEN (Mitarbeiter dürfen Fremdaufträge vom Vorgesetzten nicht löschen)
+// 8. AUFGABE LÖSCHEN (Mitarbeiter dürfen Fremdaufträge vom Vorgesetzten nicht löschen)
 app.delete('/api/aufgaben/:id', authMiddleware, async (req, res) => {
   const aufgabeId = Number(req.params.id);
   try {
@@ -188,6 +256,8 @@ app.delete('/api/aufgaben/:id', authMiddleware, async (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`Becker Solingen Aufgaben-Server läuft auf http://localhost:${PORT}`);
+initDatabase().then(() => {
+  app.listen(PORT, () => {
+    console.log(`Becker Solingen Aufgaben-Server läuft auf Port ${PORT}`);
+  });
 });
