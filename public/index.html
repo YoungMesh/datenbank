@@ -3,14 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mitarbeiter- &amp; Aufgabenportal</title>
-  <!-- Tailwind CSS -->
+  <title>Becker Solingen – Mitarbeiter- &amp; Aufgabenportal</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Fraunces & Inter -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-
   <script>
     tailwind.config = {
       theme: {
@@ -24,1911 +21,543 @@
             subtle: '#8A8276',
             bronze: '#9C6B2E',
             bronzeDark: '#7A5322',
-            sage: '#4F6347',
-            darkBg: '#161512'
+            sage: '#4F6B4E'
           },
           fontFamily: {
             serif: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif']
-          },
-          boxShadow: {
-            soft: '0 2px 10px rgba(29, 27, 24, 0.03), 0 14px 32px rgba(29, 27, 24, 0.05)',
-            lift: '0 8px 20px rgba(29, 27, 24, 0.06), 0 24px 48px rgba(29, 27, 24, 0.11)'
+            sans: ['Inter', 'system-ui', 'sans-serif']
           }
         }
       }
     };
   </script>
-
   <style>
-    body {
-      background-color: #FBF8F3;
-      color: #1D1B18;
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .font-display {
-      font-family: 'Fraunces', Georgia, serif;
-      letter-spacing: -0.02em;
-    }
-
-    .architectural-bg {
-      background-image:
-        radial-gradient(circle at 82% 16%, rgba(156, 107, 46, 0.09), transparent 46%),
-        radial-gradient(circle at 12% 84%, rgba(156, 107, 46, 0.05), transparent 42%),
-        linear-gradient(to right, rgba(29, 27, 24, 0.028) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(29, 27, 24, 0.028) 1px, transparent 1px);
-      background-size: 100% 100%, 100% 100%, 64px 64px, 64px 64px;
-    }
-
-    .glass-header {
-      background: rgba(251, 248, 243, 0.86);
-      backdrop-filter: blur(16px) saturate(150%);
-      -webkit-backdrop-filter: blur(16px) saturate(150%);
-    }
-
-    .card-manufaktur {
-      background: #FFFFFF;
-      border: 1px solid #E3DACB;
-      border-radius: 14px;
-      box-shadow: 0 2px 10px rgba(29, 27, 24, 0.03), 0 12px 28px rgba(29, 27, 24, 0.045);
-      transition: transform 0.32s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.32s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease;
-    }
-
-    .card-manufaktur:hover {
-      border-color: rgba(156, 107, 46, 0.42);
-      box-shadow: 0 8px 20px rgba(29, 27, 24, 0.05), 0 22px 44px rgba(29, 27, 24, 0.09);
-    }
-
-    @keyframes fadeInScale {
-      from { opacity: 0; transform: translateY(10px) scale(0.985); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-
-    .animate-in {
-      animation: fadeInScale 0.38s cubic-bezier(0.16, 1, 0.3, 1) both;
-    }
-
-    /* Custom subtle scrollbar */
-    ::-webkit-scrollbar {
-      width: 8px;
-      height: 8px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #FBF8F3;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #D6CBB9;
-      border-radius: 999px;
-    }
+    body { background-color: #FBF8F3; color: #1D1B18; font-family: 'Inter', sans-serif; }
   </style>
 </head>
-<body class="min-h-screen architectural-bg text-ink selection:bg-bronze/20">
+<body class="min-h-screen antialiased">
 
-  <!-- Toast / Benachrichtigungs-Container (ersetzt alert/confirm) -->
-  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+  <!-- ================= LOGIN / REGISTRIERUNG ================= -->
+  <div id="authScreen" class="min-h-screen flex items-center justify-center p-4 sm:p-8">
+    <div class="w-full max-w-4xl grid md:grid-cols-5 bg-white border border-sandBorder rounded-2xl shadow-xl overflow-hidden">
 
-  <!-- Bestätigungs-Modal (für Löschvorgänge ohne window.confirm) -->
-  <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-darkBg/55 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-cream border border-sandBorder rounded-[14px] max-w-md w-full p-6 shadow-lift animate-in">
-      <div class="flex items-start gap-3.5">
-        <div class="w-10 h-10 rounded-xl bg-red-100 text-red-700 flex items-center justify-center shrink-0">
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-          </svg>
-        </div>
+      <!-- Linke Marken- & Schnell-Login-Spalte -->
+      <div class="md:col-span-2 bg-ink text-cream p-7 sm:p-8 flex flex-col justify-between">
         <div>
-          <h3 id="confirm-title" class="font-display text-xl font-medium text-ink">Aufgabe löschen?</h3>
-          <p id="confirm-message" class="text-sm text-muted mt-1.5 leading-relaxed">Möchten Sie diese Aufgabe wirklich unwiderruflich entfernen?</p>
-        </div>
-      </div>
-      <div class="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-sandBorder">
-        <button id="confirm-cancel-btn" type="button" class="px-4 py-2.5 rounded-[10px] border border-sandBorder bg-white text-sm font-medium text-ink hover:bg-sand transition">
-          Abbrechen
-        </button>
-        <button id="confirm-ok-btn" type="button" class="px-4 py-2.5 rounded-[10px] bg-red-700 text-white text-sm font-semibold hover:bg-red-800 transition shadow-sm">
-          Endgültig löschen
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- VIEW 1: LOGIN & REGISTRIERUNG                                         -->
-  <!-- ===================================================================== -->
-  <div id="auth-view" class="min-h-screen flex flex-col justify-between py-8 px-4 sm:px-8">
-    <!-- Obere Marken-Leiste -->
-    <header class="max-w-6xl w-full mx-auto flex items-center justify-between gap-4">
-      <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl bg-ink text-cream flex items-center justify-center font-display text-lg font-semibold shadow-sm">
-          BS
-        </div>
-        <div>
-          <div class="font-display text-xl font-semibold tracking-wide text-ink leading-none">BECKER SOLINGEN</div>
-          <div class="text-[11px] font-semibold uppercase tracking-[0.12em] text-bronze mt-1">Manufaktur &amp; Körperpflege seit 1930</div>
-        </div>
-      </div>
-      <div class="hidden sm:flex items-center gap-2 text-xs font-medium text-muted bg-sand/80 border border-sandBorder px-3.5 py-1.5 rounded-full">
-        <span class="w-2 h-2 rounded-full bg-emerald-600 animate-pulse"></span>
-        <span>Internes Mitarbeiter- &amp; Aufgabenportal</span>
-      </div>
-    </header>
-
-    <!-- Hauptbereich Login + Schnell-Login -->
-    <main class="max-w-6xl w-full mx-auto my-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-      <!-- Linke Spalte: Einführung & 1-Klick Demo-Konten -->
-      <div class="lg:col-span-7 space-y-6 animate-in">
-        <div>
-          <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.11em] text-bronze bg-bronze/10 border border-bronze/20 px-3.5 py-1.5 rounded-full mb-4">
-            <span>Solingen · Qualität &amp; Transparenz</span>
-          </div>
-          <h1 class="font-display text-3xl sm:text-4xl lg:text-[42px] font-medium text-ink leading-[1.12]">
-            Aufgabensteuerung für Manufaktur, Verwaltung &amp; Vertrieb.
+          <span class="inline-block text-[11px] font-semibold tracking-widest uppercase px-3 py-1 rounded-full bg-bronze/25 text-[#E4B87E] border border-bronze/40">
+            Seit 1930 · Solingen
+          </span>
+          <h1 class="font-serif text-2xl sm:text-3xl font-medium mt-4 leading-tight">
+            Becker Solingen<br/><span class="italic text-[#D8A86B]">Aufgabenportal</span>
           </h1>
-          <p class="text-muted text-base mt-3.5 max-w-2xl leading-relaxed">
-            Jeder Mitarbeiter verwaltet eigene Aufgaben oder erhält direkte Arbeitsaufträge von Vorgesetzten – mit lückenloser Nachvollziehbarkeit, <strong>wer</strong> die Aufgabe <strong>wann</strong> erteilt hat.
+          <p class="text-sm text-[#CFC8BC] mt-3 leading-relaxed">
+            Zentrale Aufgabensteuerung für Produktion, Galvanik, Qualitätsmanagement &amp; Vertrieb – live verbunden mit PostgreSQL.
           </p>
         </div>
 
-        <!-- 1-Klick Demo-Konten Karte -->
-        <div class="bg-sand/70 border border-sandBorder rounded-[14px] p-5 sm:p-6 shadow-soft">
-          <div class="flex items-center justify-between gap-2 flex-wrap mb-4">
-            <div>
-              <h2 class="font-display text-xl font-medium text-ink">Schnell-Login Demo-Konten</h2>
-              <p class="text-xs text-muted mt-0.5">Klicken Sie auf ein Mitarbeiterprofil, um die jeweilige Rolle sofort zu testen.</p>
-            </div>
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-bronze bg-cream border border-sandBorder px-2.5 py-1 rounded-full">
-              1-Klick Zugang
-            </span>
-          </div>
-
-          <div id="demo-accounts-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <!-- Wird dynamisch per JS befüllt -->
+        <div class="mt-8 pt-6 border-t border-white/10">
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-[#A79C8B] mb-3">
+            1-Klick Test-Login (Passwort: Becker2026!)
+          </p>
+          <div class="space-y-2 text-xs">
+            <button type="button" onclick="quickLogin('t.becker@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-bronze/30 border border-white/10 transition flex items-center justify-between">
+              <span><strong>Thomas Becker</strong> · Vorgesetzter</span>
+              <span class="text-[#D8A86B]">→</span>
+            </button>
+            <button type="button" onclick="quickLogin('a.weber@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-bronze/30 border border-white/10 transition flex items-center justify-between">
+              <span><strong>Anna Weber</strong> · Vorgesetzte</span>
+              <span class="text-[#D8A86B]">→</span>
+            </button>
+            <button type="button" onclick="quickLogin('l.meyer@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition flex items-center justify-between">
+              <span><strong>Lukas Meyer</strong> · Mitarbeiter</span>
+              <span class="text-[#A79C8B]">→</span>
+            </button>
+            <button type="button" onclick="quickLogin('s.klein@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition flex items-center justify-between">
+              <span><strong>Sophie Klein</strong> · Mitarbeiterin</span>
+              <span class="text-[#A79C8B]">→</span>
+            </button>
+            <button type="button" onclick="quickLogin('j.hoffmann@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition flex items-center justify-between">
+              <span><strong>Jonas Hoffmann</strong> · Mitarbeiter</span>
+              <span class="text-[#A79C8B]">→</span>
+            </button>
           </div>
         </div>
       </div>
 
-      <!-- Rechte Spalte: Regulärer Login & Registrierung -->
-      <div class="lg:col-span-5 bg-white border border-sandBorder rounded-[14px] p-6 sm:p-8 shadow-lift animate-in">
-        <!-- Tab-Umschalter Login / Registrieren -->
-        <div class="grid grid-cols-2 gap-1.5 p-1 bg-sand rounded-[10px] border border-sandBorder mb-6">
-          <button id="tab-login-btn" type="button" class="py-2.5 px-3 rounded-[8px] text-sm font-semibold bg-white text-ink shadow-sm transition">
+      <!-- Rechte Formular-Spalte -->
+      <div class="md:col-span-3 p-7 sm:p-10 bg-cream flex flex-col justify-center">
+        <div class="flex gap-2 p-1 bg-sand rounded-xl border border-sandBorder w-fit mb-6">
+          <button id="tabLoginBtn" type="button" onclick="switchAuthTab('login')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm">
             Anmelden
           </button>
-          <button id="tab-register-btn" type="button" class="py-2.5 px-3 rounded-[8px] text-sm font-medium text-muted hover:text-ink transition">
-            Neues Konto
+          <button id="tabRegisterBtn" type="button" onclick="switchAuthTab('register')" class="px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink">
+            Neuer Mitarbeiter
           </button>
         </div>
 
-        <!-- Login-Formular -->
-        <form id="login-form" class="space-y-4">
+        <div id="authError" class="hidden mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"></div>
+
+        <!-- Login Form -->
+        <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
           <div>
-            <label for="login-email" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Geschäftliche E-Mail</label>
-            <input id="login-email" type="email" required placeholder="name@becker-solingen.de" class="w-full px-3.5 py-2.5 rounded-[10px] bg-cream border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze focus:ring-2 focus:ring-bronze/15 transition" />
+            <label class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Geschäftliche E-Mail</label>
+            <input id="loginEmail" type="email" required placeholder="name@becker-solingen.de" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder focus:outline-none focus:border-bronze text-sm" />
           </div>
           <div>
-            <label for="login-password" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Passwort</label>
-            <input id="login-password" type="password" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-[10px] bg-cream border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze focus:ring-2 focus:ring-bronze/15 transition" />
+            <label class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Passwort</label>
+            <input id="loginPassword" type="password" required placeholder="••••••••" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder focus:outline-none focus:border-bronze text-sm" />
           </div>
-
-          <div id="login-error" class="hidden text-xs text-red-700 bg-red-50 border border-red-200 rounded-[10px] p-3"></div>
-
-          <button type="submit" id="login-submit-btn" class="w-full py-3 px-4 rounded-[10px] bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2">
-            <span>Im Portal anmelden</span>
-            <span aria-hidden="true">→</span>
+          <button type="submit" class="w-full py-3.5 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-md">
+            Ins Aufgabenportal einloggen →
           </button>
-
-          <p class="text-[11.5px] text-subtle text-center pt-1">
-            Hinweis: Demo-Konten nutzen das Standard-Passwort <code class="bg-sand px-1.5 py-0.5 rounded text-ink">Becker1930!</code> oder den 1-Klick Schnell-Login links.
-          </p>
         </form>
 
-        <!-- Registrierungs-Formular -->
-        <form id="register-form" class="hidden space-y-4">
-          <div>
-            <label for="reg-name" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Vor- und Nachname *</label>
-            <input id="reg-name" type="text" required placeholder="z. B. Maria Schneider" class="w-full px-3.5 py-2.5 rounded-[10px] bg-cream border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze focus:ring-2 focus:ring-bronze/15 transition" />
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <!-- Register Form -->
+        <form id="registerForm" onsubmit="handleRegister(event)" class="hidden space-y-3.5">
+          <div class="grid grid-cols-2 gap-3">
             <div>
-              <label for="reg-role" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Unternehmensrolle *</label>
-              <select id="reg-role" class="w-full px-3 py-2.5 rounded-[10px] bg-cream border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition">
-                <option value="Mitarbeiter">Mitarbeiter</option>
-                <option value="Vorgesetzter">Vorgesetzter</option>
+              <label class="block text-xs font-semibold text-muted mb-1">Vorname</label>
+              <input id="regVorname" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-muted mb-1">Nachname</label>
+              <input id="regNachname" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">E-Mail</label>
+            <input id="regEmail" type="email" required placeholder="vorname.nachname@becker-solingen.de" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-muted mb-1">Rolle</label>
+              <select id="regRolle" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
+                <option value="mitarbeiter">Mitarbeiter/in</option>
+                <option value="vorgesetzter">Vorgesetzte/r</option>
               </select>
             </div>
             <div>
-              <label for="reg-dept" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Abteilung *</label>
-              <select id="reg-dept" class="w-full px-3 py-2.5 rounded-[10px] bg-cream border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition">
-                <option value="Maniküre & Stahlwaren">Maniküre &amp; Stahlwaren</option>
-                <option value="Galvanik / Vitaloy">Galvanik / Vitaloy</option>
-                <option value="Leder-Manufaktur">Leder-Manufaktur</option>
-                <option value="Vertrieb & Katalog">Vertrieb &amp; Katalog</option>
-                <option value="Qualität & ISO">Qualität &amp; ISO</option>
-                <option value="Verwaltung">Verwaltung</option>
-              </select>
+              <label class="block text-xs font-semibold text-muted mb-1">Abteilung</label>
+              <select id="regAbteilung" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm"></select>
             </div>
           </div>
-
           <div>
-            <label for="reg-email" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">E-Mail-Adresse *</label>
-            <input id="reg-email" type="email" required placeholder="m.schneider@becker-solingen.de" class="w-full px-3.5 py-2.5 rounded-[10px] bg-cream border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze focus:ring-2 focus:ring-bronze/15 transition" />
+            <label class="block text-xs font-semibold text-muted mb-1">Passwort vergeben</label>
+            <input id="regPassword" type="password" required minlength="6" placeholder="Mindestens 6 Zeichen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
           </div>
-
-          <div>
-            <label for="reg-password" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Passwort (min. 6 Zeichen) *</label>
-            <input id="reg-password" type="password" minlength="6" required placeholder="Sicheres Passwort wählen" class="w-full px-3.5 py-2.5 rounded-[10px] bg-cream border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze focus:ring-2 focus:ring-bronze/15 transition" />
-          </div>
-
-          <div id="register-error" class="hidden text-xs text-red-700 bg-red-50 border border-red-200 rounded-[10px] p-3"></div>
-
-          <button type="submit" id="register-submit-btn" class="w-full py-3 px-4 rounded-[10px] bg-ink hover:bg-muted text-cream font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2">
-            <span>Mitarbeiterkonto anlegen &amp; starten</span>
-            <span aria-hidden="true">→</span>
+          <button type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition">
+            Konto anlegen &amp; starten →
           </button>
         </form>
       </div>
-    </main>
-
-    <!-- Footer auf Login-Seite -->
-    <footer class="max-w-6xl w-full mx-auto pt-4 border-t border-sandBorder/80 flex flex-wrap items-center justify-between gap-2 text-xs text-subtle">
-      <div>Becker Manicure GmbH &amp; Co. KG · Friedrich-Wilhelm-Straße 18–22 · 42655 Solingen</div>
-      <div>DIN EN ISO 9001 &amp; 14001 · Echtzeit-Aufgabenverwaltung</div>
-    </footer>
+    </div>
   </div>
 
-  <!-- ===================================================================== -->
-  <!-- VIEW 2: EINGELOGGTES AUFGABEN-PORTAL (DASHBOARD)                      -->
-  <!-- ===================================================================== -->
-  <div id="app-view" class="hidden min-h-screen flex flex-col">
-    <!-- Sticky Glass Header -->
-    <header class="sticky top-0 z-30 glass-header border-b border-sandBorder">
-      <div class="max-w-7xl mx-auto px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4 flex-wrap">
-        <!-- Marke & Titel -->
-        <div class="flex items-center gap-3.5">
-          <div class="w-10 h-10 rounded-xl bg-ink text-cream flex items-center justify-center font-display text-lg font-semibold shadow-sm">
-            BS
-          </div>
-          <div>
-            <div class="flex items-center gap-2">
-              <span class="font-display text-lg sm:text-xl font-semibold text-ink tracking-wide">BECKER SOLINGEN</span>
-              <span class="hidden md:inline-block text-[11px] font-semibold uppercase tracking-wider text-bronze bg-bronze/10 border border-bronze/20 px-2.5 py-0.5 rounded-full">
-                Aufgabenportal
-              </span>
-            </div>
-            <div class="text-xs text-subtle">Manufaktur &amp; Körperpflege · Echtzeit-Sync aktiv</div>
-          </div>
+  <!-- ================= HAUPTANWENDUNG ================= -->
+  <div id="appScreen" class="hidden min-h-screen flex flex-col">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-30 bg-cream/90 backdrop-blur-md border-b border-sandBorder">
+      <div class="max-w-6xl mx-auto px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="font-serif text-lg sm:text-xl font-semibold tracking-wide">BECKER SOLINGEN</span>
+          <span class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> PostgreSQL Live
+          </span>
         </div>
 
-        <!-- Aktueller Benutzer, Rolle & Aktionen -->
-        <div class="flex items-center gap-2.5 sm:gap-3 flex-wrap">
-          <!-- Benutzer-Info-Pill -->
-          <div class="flex items-center gap-2.5 bg-sand/90 border border-sandBorder rounded-[12px] px-3 py-1.5">
-            <div id="header-user-avatar" class="w-8 h-8 rounded-lg bg-bronze text-cream font-semibold text-xs flex items-center justify-center shrink-0">
-              TB
-            </div>
-            <div class="leading-tight">
-              <div class="flex items-center gap-1.5">
-                <span id="header-user-name" class="text-sm font-semibold text-ink">Thomas Becker</span>
-                <span id="header-user-role-badge" class="text-[10.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-bronze/15 text-bronze border border-bronze/25">
-                  Vorgesetzter
-                </span>
-              </div>
-              <div id="header-user-dept" class="text-[11.5px] text-muted">Geschäftsführung</div>
-            </div>
+        <div class="flex items-center gap-3">
+          <div class="text-right">
+            <div id="currentUserName" class="text-sm font-semibold text-ink"></div>
+            <div id="currentUserMeta" class="text-xs text-muted"></div>
           </div>
-
-          <!-- Button: Neues Mitarbeiterkonto anlegen -->
-          <button id="open-new-employee-btn" type="button" title="Neuen Mitarbeiter anlegen" class="px-3 py-2.5 rounded-[10px] border border-sandBorder bg-white hover:bg-sand text-ink text-xs sm:text-sm font-medium transition flex items-center gap-1.5">
-            <svg class="w-4 h-4 text-bronze" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM3 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 019.374 21c-2.331 0-4.512-.645-6.374-1.766z" />
-            </svg>
-            <span class="hidden sm:inline">Mitarbeiter +</span>
-          </button>
-
-          <!-- Button: Konto wechseln / Abmelden -->
-          <button id="logout-btn" type="button" class="px-3.5 py-2.5 rounded-[10px] border border-ink/20 bg-cream hover:bg-ink hover:text-cream text-ink text-xs sm:text-sm font-semibold transition flex items-center gap-1.5">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9" />
-            </svg>
-            <span>Konto wechseln / Abmelden</span>
+          <button type="button" onclick="logout()" class="px-3.5 py-2 rounded-xl border border-sandBorder bg-sand hover:bg-ink hover:text-cream text-xs font-semibold transition">
+            Abmelden
           </button>
         </div>
       </div>
     </header>
 
-    <!-- Hauptinhalt Dashboard -->
-    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-8 space-y-7">
-      <!-- Begrüßung & Primärer CTA -->
-      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 id="welcome-heading" class="font-display text-2xl sm:text-3xl font-medium text-ink">
-            Willkommen zurück
-          </h1>
-          <p id="welcome-subtext" class="text-sm text-muted mt-1">
-            Hier sehen Sie Ihre persönlichen Aufgaben sowie Arbeitsaufträge Ihrer Vorgesetzten.
-          </p>
+    <main class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 flex-1">
+      <!-- KPI-Leiste -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Gesamt</div>
+          <div id="kpiTotal" class="font-serif text-3xl font-medium mt-1">0</div>
         </div>
-
-        <div class="flex items-center gap-3 flex-wrap">
-          <button id="open-task-modal-btn" type="button" class="px-5 py-3 rounded-[10px] bg-bronze hover:bg-bronzeDark text-cream text-sm font-semibold shadow-sm transition flex items-center gap-2">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
-            </svg>
-            <span id="new-task-btn-label">Neue Aufgabe anlegen</span>
-          </button>
+        <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Offen / In Arbeit</div>
+          <div id="kpiOpen" class="font-serif text-3xl font-medium text-bronze mt-1">0</div>
+        </div>
+        <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Vom Vorgesetzten</div>
+          <div id="kpiAssigned" class="font-serif text-3xl font-medium text-ink mt-1">0</div>
+        </div>
+        <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
+          <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Erledigt</div>
+          <div id="kpiDone" class="font-serif text-3xl font-medium text-sage mt-1">0</div>
         </div>
       </div>
 
-      <!-- KPI-Übersichtskarten -->
-      <section aria-label="Kennzahlen" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="card-manufaktur p-5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold uppercase tracking-wider text-subtle">Offene Aufgaben gesamt</span>
-            <span class="w-8 h-8 rounded-lg bg-sand flex items-center justify-center text-ink">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m0 0H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V9.375c0-.621-.504-1.125-1.125-1.125H8.25z" />
-              </svg>
-            </span>
-          </div>
-          <div id="kpi-open-total" class="font-display text-3xl font-medium text-ink mt-2">0</div>
-          <div class="text-xs text-muted mt-1">Aktuell zu bearbeiten</div>
+      <div class="grid lg:grid-cols-3 gap-8 items-start">
+        <!-- Neue Aufgabe Formular -->
+        <div class="bg-sand/70 border border-sandBorder rounded-2xl p-6">
+          <h2 class="font-serif text-xl font-medium mb-1">Neue Aufgabe</h2>
+          <p id="taskFormHint" class="text-xs text-muted mb-5">Eigene Aufgabe festlegen</p>
+
+          <form onsubmit="handleCreateTask(event)" class="space-y-4">
+            <div>
+              <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
+              <input id="taskTitle" type="text" required placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm focus:outline-none focus:border-bronze" />
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-muted mb-1">Beschreibung</label>
+              <textarea id="taskDesc" rows="3" placeholder="Details, Stückzahlen oder Hinweise..." class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm focus:outline-none focus:border-bronze"></textarea>
+            </div>
+
+            <!-- Nur für Vorgesetzte sichtbar -->
+            <div id="assigneeWrapper" class="hidden">
+              <label class="block text-xs font-semibold text-bronze mb-1">Zuweisen an Mitarbeiter/in</label>
+              <select id="taskAssignee" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-bronze/40 text-sm font-medium"></select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-muted mb-1">Priorität</label>
+                <select id="taskPriority" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
+                  <option value="mittel">Mittel</option>
+                  <option value="hoch">Hoch</option>
+                  <option value="niedrig">Niedrig</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-muted mb-1">Fällig bis</label>
+                <input id="taskDue" type="date" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+              </div>
+            </div>
+
+            <button type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-sm">
+              Aufgabe speichern
+            </button>
+          </form>
         </div>
 
-        <div class="card-manufaktur p-5 border-l-4 border-l-bronze">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold uppercase tracking-wider text-bronze">Vom Vorgesetzten erteilt</span>
-            <span class="w-8 h-8 rounded-lg bg-bronze/10 flex items-center justify-center text-bronze">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-              </svg>
-            </span>
-          </div>
-          <div id="kpi-supervisor-open" class="font-display text-3xl font-medium text-ink mt-2">0</div>
-          <div class="text-xs text-muted mt-1">Offene Weisungen / Aufträge</div>
-        </div>
-
-        <div class="card-manufaktur p-5 border-l-4 border-l-sage">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold uppercase tracking-wider text-sage">Selbst festgelegt</span>
-            <span class="w-8 h-8 rounded-lg bg-sage/10 flex items-center justify-center text-sage">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z" />
-              </svg>
-            </span>
-          </div>
-          <div id="kpi-self-open" class="font-display text-3xl font-medium text-ink mt-2">0</div>
-          <div class="text-xs text-muted mt-1">Eigene offene To-Dos</div>
-        </div>
-
-        <div class="card-manufaktur p-5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold uppercase tracking-wider text-subtle">Erledigte Aufgaben</span>
-            <span class="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-              </svg>
-            </span>
-          </div>
-          <div id="kpi-completed" class="font-display text-3xl font-medium text-ink mt-2">0</div>
-          <div class="text-xs text-muted mt-1">Erfolgreich abgeschlossen</div>
-        </div>
-      </section>
-
-      <!-- Filter-, Tab- und Suchleiste -->
-      <section class="bg-sand/80 border border-sandBorder rounded-[14px] p-4 space-y-4">
-        <!-- Ansichts-Tabs -->
-        <div id="view-tabs" class="flex items-center gap-1.5 flex-wrap">
-          <button type="button" data-tab="all" class="view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-semibold bg-ink text-cream shadow-sm transition">
-            Alle meine Aufgaben
-          </button>
-          <button type="button" data-tab="supervisor" class="view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-medium text-muted hover:text-ink hover:bg-cream/70 transition">
-            Vom Vorgesetzten erteilt
-          </button>
-          <button type="button" data-tab="self" class="view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-medium text-muted hover:text-ink hover:bg-cream/70 transition">
-            Selbst festgelegt
-          </button>
-          <button type="button" data-tab="completed" class="view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-medium text-muted hover:text-ink hover:bg-cream/70 transition">
-            Erledigt
-          </button>
-          <!-- Nur für Vorgesetzte sichtbar -->
-          <button id="team-tab-btn" type="button" data-tab="team" class="hidden view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-medium text-bronze border border-bronze/30 bg-bronze/10 hover:bg-bronze/20 transition">
-            Alle Team-Aufgaben (Vorgesetzten-Ansicht)
-          </button>
-        </div>
-
-        <!-- Suche & Dropdown-Filter -->
-        <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div class="md:col-span-6 relative">
-            <svg class="w-4 h-4 text-subtle absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-            </svg>
-            <input id="search-input" type="text" placeholder="Suchen nach Titel, Beschreibung, Ersteller oder Mitarbeiter..." class="w-full pl-10 pr-4 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink placeholder:text-subtle focus:outline-none focus:border-bronze transition" />
+        <!-- Aufgabenliste -->
+        <div class="lg:col-span-2 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white border border-sandBorder rounded-2xl p-4">
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="setFilter('alle')" id="f-alle" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-ink text-cream">Alle</button>
+              <button type="button" onclick="setFilter('offen')" id="f-offen" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-sand text-muted">Offen</button>
+              <button type="button" onclick="setFilter('vorgesetzter')" id="f-vorgesetzter" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-sand text-muted">Vom Vorgesetzten</button>
+              <button type="button" onclick="setFilter('selbst')" id="f-selbst" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-sand text-muted">Selbst festgelegt</button>
+              <button type="button" onclick="setFilter('erledigt')" id="f-erledigt" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-sand text-muted">Erledigt</button>
+            </div>
+            <button type="button" onclick="loadTasks()" class="text-xs font-semibold text-bronze hover:underline">
+              ↻ Aktualisieren
+            </button>
           </div>
 
-          <div class="md:col-span-3">
-            <select id="filter-priority" aria-label="Nach Priorität filtern" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition">
-              <option value="all">Alle Prioritäten</option>
-              <option value="Dringend">Priorität: Dringend</option>
-              <option value="Hoch">Priorität: Hoch</option>
-              <option value="Mittel">Priorität: Mittel</option>
-              <option value="Niedrig">Priorität: Niedrig</option>
-            </select>
-          </div>
-
-          <div class="md:col-span-3">
-            <select id="filter-status" aria-label="Nach Status filtern" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition">
-              <option value="all">Alle Status</option>
-              <option value="Offen">Status: Offen</option>
-              <option value="In Bearbeitung">Status: In Bearbeitung</option>
-              <option value="Erledigt">Status: Erledigt</option>
-            </select>
-          </div>
+          <div id="taskList" class="space-y-3"></div>
         </div>
-      </section>
-
-      <!-- Aufgabenliste -->
-      <section aria-label="Aufgabenliste" class="space-y-4">
-        <div class="flex items-center justify-between text-xs text-muted px-1">
-          <span id="tasks-count-label">Lade Aufgaben...</span>
-          <span>Sortierung: Neueste Zuweisungen zuerst</span>
-        </div>
-
-        <div id="tasks-list-container" class="space-y-4">
-          <!-- Aufgabenkarten werden hier gerendert -->
-        </div>
-      </section>
+      </div>
     </main>
-
-    <!-- Footer -->
-    <footer class="bg-darkBg text-subtle py-6 px-4 sm:px-8 mt-12 border-t border-white/10">
-      <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
-        <div class="font-display text-cream tracking-wider">BECKER SOLINGEN · MITARBEITERPORTAL</div>
-        <div>Becker Manicure GmbH &amp; Co. KG · Lückenlose Aufgaben- &amp; Weisungsdokumentation</div>
-      </div>
-    </footer>
   </div>
 
-  <!-- ===================================================================== -->
-  <!-- MODAL 1: AUFGABE ERSTELLEN / BEARBEITEN                               -->
-  <!-- ===================================================================== -->
-  <div id="task-modal" class="hidden fixed inset-0 z-40 bg-darkBg/55 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="bg-cream border border-sandBorder rounded-[14px] max-w-xl w-full p-6 sm:p-7 shadow-lift my-8 animate-in">
-      <div class="flex items-start justify-between gap-4 pb-4 border-b border-sandBorder">
-        <div>
-          <span id="task-modal-badge" class="inline-block text-[11px] font-semibold uppercase tracking-wider text-bronze bg-bronze/10 border border-bronze/20 px-2.5 py-0.5 rounded-full mb-1.5">
-            Neue Aufgabe
-          </span>
-          <h2 id="task-modal-title" class="font-display text-2xl font-medium text-ink">Aufgabe erstellen</h2>
-        </div>
-        <button id="close-task-modal-btn" type="button" aria-label="Schließen" class="w-9 h-9 rounded-lg border border-sandBorder bg-white hover:bg-sand flex items-center justify-center text-muted hover:text-ink transition">
-          ✕
-        </button>
-      </div>
+  <script>
+    let currentUser = null;
+    let tasks = [];
+    let currentFilter = 'alle';
 
-      <form id="task-form" class="space-y-4 mt-5">
-        <input type="hidden" id="task-id-input" />
+    function getToken() {
+      return sessionStorage.getItem('becker_jwt');
+    }
 
-        <div>
-          <label for="task-title-input" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Aufgabentitel *</label>
-          <input id="task-title-input" type="text" required placeholder="z. B. Qualitätskontrolle ERBE Maniküre-Etuis Charge #408" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze focus:ring-2 focus:ring-bronze/15 transition" />
-        </div>
+    async function apiFetch(url, options = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+      const token = getToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
 
-        <div>
-          <label for="task-desc-input" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Detaillierte Beschreibung</label>
-          <textarea id="task-desc-input" rows="3" placeholder="Konkrete Anforderungen, Stückzahlen oder Hinweise zur Ausführung..." class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze focus:ring-2 focus:ring-bronze/15 transition"></textarea>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <!-- Zuständiger Mitarbeiter -->
-          <div>
-            <label for="task-assignee-select" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">
-              Zuständiger Mitarbeiter *
-            </label>
-            <select id="task-assignee-select" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition disabled:bg-sand/80 disabled:text-muted">
-              <!-- Optionen werden dynamisch gefüllt -->
-            </select>
-            <p id="assignee-hint" class="text-[11px] text-subtle mt-1">
-              Mitarbeiter legen Aufgaben für sich selbst fest.
-            </p>
-          </div>
-
-          <!-- Priorität -->
-          <div>
-            <label for="task-priority-select" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Priorität *</label>
-            <select id="task-priority-select" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition">
-              <option value="Niedrig">Niedrig</option>
-              <option value="Mittel" selected>Mittel</option>
-              <option value="Hoch">Hoch</option>
-              <option value="Dringend">Dringend</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <!-- Abteilung / Bereich -->
-          <div>
-            <label for="task-dept-select" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Abteilung / Bereich *</label>
-            <select id="task-dept-select" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition">
-              <option value="Maniküre & Stahlwaren">Maniküre &amp; Stahlwaren</option>
-              <option value="Galvanik / Vitaloy">Galvanik / Vitaloy</option>
-              <option value="Leder-Manufaktur">Leder-Manufaktur</option>
-              <option value="Vertrieb & Katalog">Vertrieb &amp; Katalog</option>
-              <option value="Qualität & ISO">Qualität &amp; ISO</option>
-              <option value="Verwaltung">Verwaltung</option>
-            </select>
-          </div>
-
-          <!-- Fälligkeitsdatum -->
-          <div>
-            <label for="task-due-input" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Fälligkeitsdatum (optional)</label>
-            <input id="task-due-input" type="date" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition" />
-          </div>
-        </div>
-
-        <!-- Vorschau der Herkunfts-Kennzeichnung -->
-        <div id="origin-preview-box" class="rounded-[10px] bg-sand/90 border border-sandBorder p-3.5 flex items-center justify-between gap-3 text-xs">
-          <div>
-            <span class="font-semibold text-ink block">Automatische Herkunfts-Dokumentation:</span>
-            <span id="origin-preview-text" class="text-muted">Wird als „Selbst festgelegt“ mit Ihrem Namen und aktuellem Zeitstempel gespeichert.</span>
-          </div>
-          <span id="origin-preview-pill" class="shrink-0 px-2.5 py-1 rounded-full font-semibold bg-sage/15 text-sage border border-sage/25">
-            Selbst festgelegt
-          </span>
-        </div>
-
-        <div class="flex items-center justify-end gap-3 pt-4 border-t border-sandBorder">
-          <button type="button" id="cancel-task-modal-btn" class="px-4 py-2.5 rounded-[10px] border border-sandBorder bg-white text-sm font-medium text-ink hover:bg-sand transition">
-            Abbrechen
-          </button>
-          <button type="submit" id="save-task-btn" class="px-5 py-2.5 rounded-[10px] bg-bronze hover:bg-bronzeDark text-cream text-sm font-semibold shadow-sm transition">
-            Aufgabe speichern
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- MODAL 2: NEUES MITARBEITER-KONTO ANLEGEN (IM EINGELOGGTEN ZUSTAND)    -->
-  <!-- ===================================================================== -->
-  <div id="employee-modal" class="hidden fixed inset-0 z-40 bg-darkBg/55 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-cream border border-sandBorder rounded-[14px] max-w-md w-full p-6 shadow-lift animate-in">
-      <div class="flex items-start justify-between gap-4 pb-4 border-b border-sandBorder">
-        <div>
-          <span class="inline-block text-[11px] font-semibold uppercase tracking-wider text-bronze bg-bronze/10 border border-bronze/20 px-2.5 py-0.5 rounded-full mb-1">
-            Personal &amp; Konten
-          </span>
-          <h2 class="font-display text-2xl font-medium text-ink">Neuen Mitarbeiter anlegen</h2>
-        </div>
-        <button id="close-emp-modal-btn" type="button" class="w-9 h-9 rounded-lg border border-sandBorder bg-white hover:bg-sand flex items-center justify-center text-muted hover:text-ink transition">
-          ✕
-        </button>
-      </div>
-
-      <form id="new-employee-form" class="space-y-4 mt-5">
-        <div>
-          <label for="emp-name" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Vollständiger Name *</label>
-          <input id="emp-name" type="text" required placeholder="z. B. Elena Richter" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition" />
-        </div>
-
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label for="emp-role" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Rolle *</label>
-            <select id="emp-role" class="w-full px-3 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition">
-              <option value="Mitarbeiter">Mitarbeiter</option>
-              <option value="Vorgesetzter">Vorgesetzter</option>
-            </select>
-          </div>
-          <div>
-            <label for="emp-dept" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Abteilung *</label>
-            <select id="emp-dept" class="w-full px-3 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition">
-              <option value="Maniküre & Stahlwaren">Maniküre &amp; Stahlwaren</option>
-              <option value="Galvanik / Vitaloy">Galvanik / Vitaloy</option>
-              <option value="Leder-Manufaktur">Leder-Manufaktur</option>
-              <option value="Vertrieb & Katalog">Vertrieb &amp; Katalog</option>
-              <option value="Qualität & ISO">Qualität &amp; ISO</option>
-              <option value="Verwaltung">Verwaltung</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label for="emp-email" class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Geschäftliche E-Mail *</label>
-          <input id="emp-email" type="email" required placeholder="e.richter@becker-solingen.de" class="w-full px-3.5 py-2.5 rounded-[10px] bg-white border border-sandBorder text-sm text-ink focus:outline-none focus:border-bronze transition" />
-        </div>
-
-        <div class="flex items-center justify-end gap-3 pt-4 border-t border-sandBorder">
-          <button type="button" id="cancel-emp-modal-btn" class="px-4 py-2.5 rounded-[10px] border border-sandBorder bg-white text-sm font-medium text-ink hover:bg-sand transition">
-            Abbrechen
-          </button>
-          <button type="submit" class="px-5 py-2.5 rounded-[10px] bg-bronze hover:bg-bronzeDark text-cream text-sm font-semibold shadow-sm transition">
-            Mitarbeiter hinzufügen
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ===================================================================== -->
-  <!-- FIREBASE & ANWENDUNGSLOGIK                                            -->
-  <!-- ===================================================================== -->
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-    import {
-      getAuth,
-      signInAnonymously,
-      signInWithCustomToken,
-      onAuthStateChanged
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-    import {
-      getFirestore,
-      doc,
-      setDoc,
-      addDoc,
-      updateDoc,
-      deleteDoc,
-      onSnapshot,
-      collection,
-      getDocs
-    } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-    // =========================================================================
-    // 1. KONFIGURATION & DEMO-STAMMDATEN
-    // =========================================================================
-    const appId = typeof __app_id !== "undefined" ? __app_id : "becker-solingen-portal";
-    let firebaseConfig = null;
-    try {
-      if (typeof __firebase_config !== "undefined" && __firebase_config) {
-        firebaseConfig = JSON.parse(__firebase_config);
+      const res = await fetch(url, { ...options, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && token) logout();
+        throw new Error(data.error || 'Anfrage fehlgeschlagen');
       }
-    } catch (e) {
-      console.warn("Firebase config parsing fallback:", e);
+      return data;
     }
 
-    const DEMO_EMPLOYEES = [
-      {
-        id: "emp-thomas-becker",
-        name: "Thomas Becker",
-        role: "Vorgesetzter",
-        department: "Geschäftsführung",
-        email: "t.becker@becker-solingen.de",
-        passwordHash: "Becker1930!"
-      },
-      {
-        id: "emp-anna-weber",
-        name: "Anna Weber",
-        role: "Vorgesetzter",
-        department: "Teamleitung Fertigung & Galvanik",
-        email: "a.weber@becker-solingen.de",
-        passwordHash: "Becker1930!"
-      },
-      {
-        id: "emp-lukas-meyer",
-        name: "Lukas Meyer",
-        role: "Mitarbeiter",
-        department: "Vertrieb & Fachhandel",
-        email: "l.meyer@becker-solingen.de",
-        passwordHash: "Becker1930!"
-      },
-      {
-        id: "emp-sophie-klein",
-        name: "Sophie Klein",
-        role: "Mitarbeiter",
-        department: "Qualitätssicherung & ISO",
-        email: "s.klein@becker-solingen.de",
-        passwordHash: "Becker1930!"
-      },
-      {
-        id: "emp-jonas-hoffmann",
-        name: "Jonas Hoffmann",
-        role: "Mitarbeiter",
-        department: "Lederwaren-Manufaktur",
-        email: "j.hoffmann@becker-solingen.de",
-        passwordHash: "Becker1930!"
+    function switchAuthTab(tab) {
+      document.getElementById('authError').classList.add('hidden');
+      const isLogin = tab === 'login';
+      document.getElementById('loginForm').classList.toggle('hidden', !isLogin);
+      document.getElementById('registerForm').classList.toggle('hidden', isLogin);
+      document.getElementById('tabLoginBtn').className = isLogin
+        ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm'
+        : 'px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink';
+      document.getElementById('tabRegisterBtn').className = !isLogin
+        ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm'
+        : 'px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink';
+    }
+
+    function showAuthError(msg) {
+      const el = document.getElementById('authError');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    async function quickLogin(email) {
+      document.getElementById('loginEmail').value = email;
+      document.getElementById('loginPassword').value = 'Becker2026!';
+      await submitLogin(email, 'Becker2026!');
+    }
+
+    async function handleLogin(e) {
+      e.preventDefault();
+      await submitLogin(
+        document.getElementById('loginEmail').value,
+        document.getElementById('loginPassword').value
+      );
+    }
+
+    async function submitLogin(email, passwort) {
+      try {
+        document.getElementById('authError').classList.add('hidden');
+        const data = await apiFetch('/api/login', {
+          method: 'POST',
+          body: JSON.stringify({ email, passwort })
+        });
+        sessionStorage.setItem('becker_jwt', data.token);
+        sessionStorage.setItem('becker_user', JSON.stringify(data.user));
+        await enterPortal(data.user);
+      } catch (err) {
+        showAuthError(err.message);
       }
-    ];
-
-    // Beispieldaten für den Erststart (falls Firestore leer ist)
-    function buildInitialSeedTasks() {
-      const now = Date.now();
-      const hour = 3600 * 1000;
-      const day = 24 * hour;
-
-      return [
-        {
-          id: "seed-task-1",
-          title: "Frühjahrskatalog ERBE Solingen für Fachhandel finalisieren",
-          description: "Bitte die aktualisierten Artikelnummern der Vitaloy-Serie sowie die neuen UVP-Listen für unsere DACH-Handelspartner prüfen und freigeben.",
-          assigneeId: "emp-lukas-meyer",
-          assigneeName: "Lukas Meyer",
-          creatorId: "emp-thomas-becker",
-          creatorName: "Thomas Becker",
-          creatorRole: "Vorgesetzter",
-          assignedBySupervisor: true,
-          priority: "Hoch",
-          department: "Vertrieb & Katalog",
-          status: "In Bearbeitung",
-          dueDate: new Date(now + 4 * day).toISOString().split("T")[0],
-          createdAtMs: now - 5 * hour,
-          createdAtFormatted: formatGermanDateTime(now - 5 * hour),
-          completedAtFormatted: "",
-          notes: [
-            {
-              author: "Lukas Meyer",
-              text: "Preislisten für Deutschland und Österreich sind bereits abgeglichen, Schweiz folgt heute Nachmittag.",
-              timestamp: formatGermanDateTime(now - 2 * hour)
-            }
-          ]
-        },
-        {
-          id: "seed-task-2",
-          title: "Musterbestellung Alsterhaus Hamburg zusammenstellen",
-          description: "Präsentations-Display für den ERBE Barbier im Alsterhaus inklusive Rasiermesser-Neuheiten versandfertig machen.",
-          assigneeId: "emp-lukas-meyer",
-          assigneeName: "Lukas Meyer",
-          creatorId: "emp-lukas-meyer",
-          creatorName: "Lukas Meyer",
-          creatorRole: "Mitarbeiter",
-          assignedBySupervisor: false,
-          priority: "Mittel",
-          department: "Vertrieb & Katalog",
-          status: "Offen",
-          dueDate: new Date(now + 2 * day).toISOString().split("T")[0],
-          createdAtMs: now - 3 * hour,
-          createdAtFormatted: formatGermanDateTime(now - 3 * hour),
-          completedAtFormatted: "",
-          notes: []
-        },
-        {
-          id: "seed-task-3",
-          title: "ISO 14001 Umwelt-Audit & Vitaloy-Badwerte dokumentieren",
-          description: "Wöchentliche Prüfprotokolle der nickelfreien Oberflächenveredelung (Vitaloy) für das kommende Überwachungsaudit zusammenstellen.",
-          assigneeId: "emp-sophie-klein",
-          assigneeName: "Sophie Klein",
-          creatorId: "emp-anna-weber",
-          creatorName: "Anna Weber",
-          creatorRole: "Vorgesetzter",
-          assignedBySupervisor: true,
-          priority: "Dringend",
-          department: "Qualität & ISO",
-          status: "Offen",
-          dueDate: new Date(now + 1 * day).toISOString().split("T")[0],
-          createdAtMs: now - 6 * hour,
-          createdAtFormatted: formatGermanDateTime(now - 6 * hour),
-          completedAtFormatted: "",
-          notes: []
-        },
-        {
-          id: "seed-task-4",
-          title: "Stichprobenprüfung Hautscheren-Schliff Charge #2026-12",
-          description: "Schneidhaltigkeit und Ganggenauigkeit an 30 zufällig entnommenen Instrumenten aus der Schleiferei prüfen.",
-          assigneeId: "emp-sophie-klein",
-          assigneeName: "Sophie Klein",
-          creatorId: "emp-sophie-klein",
-          creatorName: "Sophie Klein",
-          creatorRole: "Mitarbeiter",
-          assignedBySupervisor: false,
-          priority: "Mittel",
-          department: "Maniküre & Stahlwaren",
-          status: "Erledigt",
-          dueDate: new Date(now).toISOString().split("T")[0],
-          createdAtMs: now - 26 * hour,
-          createdAtFormatted: formatGermanDateTime(now - 26 * hour),
-          completedAtFormatted: formatGermanDateTime(now - 4 * hour),
-          notes: [
-            {
-              author: "Sophie Klein",
-              text: "Alle 30 Prüfmuster ohne Beanstandung freigegeben.",
-              timestamp: formatGermanDateTime(now - 4 * hour)
-            }
-          ]
-        },
-        {
-          id: "seed-task-5",
-          title: "Sonderedition Rindleder-Etuis für Natural Line zuschneiden",
-          description: "Pflanzlich gegerbtes Leder für die 7-teiligen Reise-Maniküre-Sets vorbereiten und Prägestempel ERBE Solingen einrichten.",
-          assigneeId: "emp-jonas-hoffmann",
-          assigneeName: "Jonas Hoffmann",
-          creatorId: "emp-anna-weber",
-          creatorName: "Anna Weber",
-          creatorRole: "Vorgesetzter",
-          assignedBySupervisor: true,
-          priority: "Hoch",
-          department: "Leder-Manufaktur",
-          status: "In Bearbeitung",
-          dueDate: new Date(now + 3 * day).toISOString().split("T")[0],
-          createdAtMs: now - 8 * hour,
-          createdAtFormatted: formatGermanDateTime(now - 8 * hour),
-          completedAtFormatted: "",
-          notes: []
-        },
-        {
-          id: "seed-task-6",
-          title: "Kunden-Workshop „Die Kunst der Rasur“ Terminplan Q1 abstimmen",
-          description: "Termine mit den Fachhändlern in Düsseldorf, München und Hamburg für die Live-Events bestätigen.",
-          assigneeId: "emp-anna-weber",
-          assigneeName: "Anna Weber",
-          creatorId: "emp-thomas-becker",
-          creatorName: "Thomas Becker",
-          creatorRole: "Vorgesetzter",
-          assignedBySupervisor: true,
-          priority: "Mittel",
-          department: "Verwaltung",
-          status: "Offen",
-          dueDate: new Date(now + 6 * day).toISOString().split("T")[0],
-          createdAtMs: now - 10 * hour,
-          createdAtFormatted: formatGermanDateTime(now - 10 * hour),
-          completedAtFormatted: "",
-          notes: []
-        }
-      ];
     }
 
-    // =========================================================================
-    // 2. ZUSTAND (STATE) & HILFSFUNKTIONEN
-    // =========================================================================
-    let db = null;
-    let auth = null;
-    let firebaseUser = null;
-    let isCloudReady = false;
-
-    const state = {
-      currentUser: null,
-      employees: [...DEMO_EMPLOYEES],
-      tasks: [],
-      activeTab: "all",
-      searchQuery: "",
-      priorityFilter: "all",
-      statusFilter: "all"
-    };
-
-    function formatGermanDateTime(timestampMs) {
-      const d = new Date(timestampMs);
-      const day = String(d.getDate()).padStart(2, "0");
-      const month = String(d.getMonth() + 1).padStart(2, "0");
-      const year = d.getFullYear();
-      const hours = String(d.getHours()).padStart(2, "0");
-      const minutes = String(d.getMinutes()).padStart(2, "0");
-      return `${day}.${month}.${year} um ${hours}:${minutes} Uhr`;
+    async function handleRegister(e) {
+      e.preventDefault();
+      try {
+        document.getElementById('authError').classList.add('hidden');
+        const data = await apiFetch('/api/register', {
+          method: 'POST',
+          body: JSON.stringify({
+            vorname: document.getElementById('regVorname').value,
+            nachname: document.getElementById('regNachname').value,
+            email: document.getElementById('regEmail').value,
+            rolle: document.getElementById('regRolle').value,
+            abteilung_id: document.getElementById('regAbteilung').value || null,
+            passwort: document.getElementById('regPassword').value
+          })
+        });
+        sessionStorage.setItem('becker_jwt', data.token);
+        sessionStorage.setItem('becker_user', JSON.stringify(data.user));
+        await enterPortal(data.user);
+      } catch (err) {
+        showAuthError(err.message);
+      }
     }
 
-    function formatGermanDateOnly(isoDateStr) {
-      if (!isoDateStr) return "";
-      const parts = isoDateStr.split("-");
-      if (parts.length !== 3) return isoDateStr;
-      return `${parts[2]}.${parts[1]}.${parts[0]}`;
+    function logout() {
+      sessionStorage.removeItem('becker_jwt');
+      sessionStorage.removeItem('becker_user');
+      currentUser = null;
+      document.getElementById('appScreen').classList.add('hidden');
+      document.getElementById('authScreen').classList.remove('hidden');
     }
 
-    function getInitials(fullName) {
-      if (!fullName) return "BS";
-      return fullName
-        .split(" ")
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((n) => n[0].toUpperCase())
-        .join("");
+    async function enterPortal(user) {
+      currentUser = user;
+      document.getElementById('authScreen').classList.add('hidden');
+      document.getElementById('appScreen').classList.remove('hidden');
+
+      const rolleLabel = user.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in';
+      document.getElementById('currentUserName').textContent = `${user.vorname} ${user.nachname}`;
+      document.getElementById('currentUserMeta').textContent = `${rolleLabel}${user.abteilung ? ' · ' + user.abteilung : ''}`;
+
+      const assigneeWrap = document.getElementById('assigneeWrapper');
+      if (user.rolle === 'vorgesetzter') {
+        assigneeWrap.classList.remove('hidden');
+        document.getElementById('taskFormHint').textContent = 'Aufgabe für sich selbst oder Mitarbeiter erteilen';
+        const mitarbeiter = await apiFetch('/api/mitarbeiter');
+        const select = document.getElementById('taskAssignee');
+        select.innerHTML = mitarbeiter.map(m =>
+          `<option value="${m.id}" ${m.id === user.id ? 'selected' : ''}>
+            ${m.vorname} ${m.nachname} (${m.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})
+          </option>`
+        ).join('');
+      } else {
+        assigneeWrap.classList.add('hidden');
+        document.getElementById('taskFormHint').textContent = 'Eigene Aufgabe festlegen';
+      }
+
+      await loadTasks();
     }
 
-    function escapeHtml(str) {
-      if (str === null || str === undefined) return "";
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#039;");
+    async function loadTasks() {
+      tasks = await apiFetch('/api/aufgaben');
+      renderTasks();
     }
 
-    function showToast(message, type = "info") {
-      const container = document.getElementById("toast-container");
-      if (!container) return;
-
-      const colors = {
-        success: "bg-ink text-cream border-bronze",
-        error: "bg-red-900 text-white border-red-700",
-        info: "bg-cream text-ink border-sandBorder"
+    async function handleCreateTask(e) {
+      e.preventDefault();
+      const payload = {
+        titel: document.getElementById('taskTitle').value,
+        beschreibung: document.getElementById('taskDesc').value,
+        prioritaet: document.getElementById('taskPriority').value,
+        faellig_am: document.getElementById('taskDue').value || null,
+        zugewiesen_an_id: currentUser.rolle === 'vorgesetzter'
+          ? document.getElementById('taskAssignee').value
+          : currentUser.id
       };
 
-      const toast = document.createElement("div");
-      toast.className = `pointer-events-auto border rounded-[12px] px-4 py-3 shadow-lift text-sm font-medium flex items-center justify-between gap-3 animate-in ${colors[type] || colors.info}`;
-      toast.innerHTML = `
-        <span>${escapeHtml(message)}</span>
-        <button type="button" class="opacity-70 hover:opacity-100 text-xs">✕</button>
-      `;
+      await apiFetch('/api/aufgaben', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
 
-      toast.querySelector("button").addEventListener("click", () => toast.remove());
-      container.appendChild(toast);
-
-      setTimeout(() => {
-        if (toast.parentNode) toast.remove();
-      }, 4200);
+      document.getElementById('taskTitle').value = '';
+      document.getElementById('taskDesc').value = '';
+      document.getElementById('taskDue').value = '';
+      await loadTasks();
     }
 
-    function askConfirmation(title, message) {
-      return new Promise((resolve) => {
-        const modal = document.getElementById("confirm-modal");
-        const titleEl = document.getElementById("confirm-title");
-        const msgEl = document.getElementById("confirm-message");
-        const cancelBtn = document.getElementById("confirm-cancel-btn");
-        const okBtn = document.getElementById("confirm-ok-btn");
+    async function toggleTaskStatus(id, currentStatus) {
+      const nextStatus = currentStatus === 'erledigt' ? 'offen' : 'erledigt';
+      await apiFetch(`/api/aufgaben/${id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: nextStatus })
+      });
+      await loadTasks();
+    }
 
-        titleEl.textContent = title;
-        msgEl.textContent = message;
-        modal.classList.remove("hidden");
+    async function deleteTask(id) {
+      if (!confirm('Diese selbst festgelegte Aufgabe wirklich löschen?')) return;
+      try {
+        await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
+        await loadTasks();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
 
-        const cleanup = (result) => {
-          modal.classList.add("hidden");
-          cancelBtn.removeEventListener("click", onCancel);
-          okBtn.removeEventListener("click", onOk);
-          resolve(result);
+    function setFilter(f) {
+      currentFilter = f;
+      ['alle', 'offen', 'vorgesetzter', 'selbst', 'erledigt'].forEach(key => {
+        const btn = document.getElementById('f-' + key);
+        btn.className = key === f
+          ? 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-ink text-cream'
+          : 'px-3 py-1.5 rounded-lg text-xs font-medium bg-sand text-muted';
+      });
+      renderTasks();
+    }
+
+    function formatDateTime(iso) {
+      if (!iso) return '–';
+      const d = new Date(iso);
+      return d.toLocaleString('de-DE', {
+        day: '2-digit', month: '2-digit', year: 'numeric',
+        hour: '2-digit', minute: '2-digit'
+      }) + ' Uhr';
+    }
+
+    function renderTasks() {
+      document.getElementById('kpiTotal').textContent = tasks.length;
+      document.getElementById('kpiOpen').textContent = tasks.filter(t => t.status !== 'erledigt').length;
+      document.getElementById('kpiAssigned').textContent = tasks.filter(t => t.herkunft_typ === 'vom_vorgesetzten').length;
+      document.getElementById('kpiDone').textContent = tasks.filter(t => t.status === 'erledigt').length;
+
+      const filtered = tasks.filter(t => {
+        if (currentFilter === 'offen') return t.status !== 'erledigt';
+        if (currentFilter === 'erledigt') return t.status === 'erledigt';
+        if (currentFilter === 'vorgesetzter') return t.herkunft_typ === 'vom_vorgesetzten';
+        if (currentFilter === 'selbst') return t.herkunft_typ === 'selbst_festgelegt';
+        return true;
+      });
+
+      const listEl = document.getElementById('taskList');
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="bg-white border border-sandBorder rounded-2xl p-8 text-center text-sm text-muted">Keine Aufgaben in dieser Ansicht vorhanden.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(t => {
+        const isDone = t.status === 'erledigt';
+        const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
+        const canDelete = currentUser.rolle === 'vorgesetzter' || !isBossTask;
+
+        const originBadge = isBossTask
+          ? `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-bronze/15 text-bronze border border-bronze/30">Vom Vorgesetzten erteilt</span>`
+          : `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sage/15 text-sage border border-sage/30">Selbst festgelegt</span>`;
+
+        const prioColors = {
+          hoch: 'bg-red-50 text-red-700 border-red-200',
+          mittel: 'bg-amber-50 text-amber-800 border-amber-200',
+          niedrig: 'bg-stone-100 text-stone-600 border-stone-200'
         };
 
-        const onCancel = () => cleanup(false);
-        const onOk = () => cleanup(true);
-
-        cancelBtn.addEventListener("click", onCancel);
-        okBtn.addEventListener("click", onOk);
-      });
-    }
-
-    // =========================================================================
-    // 3. FIREBASE INITIALISIERUNG & ECHTZEIT-LISTENERS (STRIKTE PFADE)
-    // =========================================================================
-    async function initFirebaseAndData() {
-      if (!firebaseConfig) {
-        // Fallback falls ohne Firebase-Konfiguration gestartet
-        state.tasks = buildInitialSeedTasks();
-        renderDemoAccounts();
-        return;
-      }
-
-      try {
-        const app = initializeApp(firebaseConfig);
-        auth = getAuth(app);
-        db = getFirestore(app);
-
-        // Regel 3: Erst authentifizieren (Custom Token bevorzugen, sonst Anonymous)
-        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-
-        await new Promise((resolve) => {
-          const unsub = onAuthStateChanged(auth, (user) => {
-            if (user) {
-              firebaseUser = user;
-              unsub();
-              resolve(user);
-            }
-          });
-        });
-
-        if (!firebaseUser) return;
-        isCloudReady = true;
-
-        // Öffentliche Kollektionen nach Regel 1: /artifacts/{appId}/public/data/{collectionName}
-        const employeesCol = collection(db, "artifacts", appId, "public", "data", "employees");
-        const tasksCol = collection(db, "artifacts", appId, "public", "data", "tasks");
-
-        // Erstbefüllung prüfen (Mitarbeiter & Beispielaufgaben)
-        const empSnap = await getDocs(employeesCol);
-        if (empSnap.empty) {
-          for (const emp of DEMO_EMPLOYEES) {
-            await setDoc(doc(db, "artifacts", appId, "public", "data", "employees", emp.id), emp);
-          }
-        }
-
-        const taskSnap = await getDocs(tasksCol);
-        if (taskSnap.empty) {
-          const seeds = buildInitialSeedTasks();
-          for (const t of seeds) {
-            await setDoc(doc(db, "artifacts", appId, "public", "data", "tasks", t.id), t);
-          }
-        }
-
-        // Echtzeit-Listener für Mitarbeiter (Regel 2: Keine komplexen Queries)
-        onSnapshot(
-          employeesCol,
-          (snapshot) => {
-            const list = [];
-            snapshot.forEach((docSnap) => {
-              list.push({ id: docSnap.id, ...docSnap.data() });
-            });
-            if (list.length > 0) {
-              // Sortierung im Speicher: Vorgesetzte zuerst, dann alphabetisch
-              list.sort((a, b) => {
-                if (a.role !== b.role) return a.role === "Vorgesetzter" ? -1 : 1;
-                return (a.name || "").localeCompare(b.name || "", "de");
-              });
-              state.employees = list;
-              renderDemoAccounts();
-              populateAssigneeDropdown();
-            }
-          },
-          (err) => {
-            console.error("Fehler beim Laden der Mitarbeiter:", err);
-          }
-        );
-
-        // Echtzeit-Listener für Aufgaben (Regel 2: Keine orderBy/where-Ketten, Sortierung in JS)
-        onSnapshot(
-          tasksCol,
-          (snapshot) => {
-            const list = [];
-            snapshot.forEach((docSnap) => {
-              list.push({ id: docSnap.id, ...docSnap.data() });
-            });
-            // Neueste Zuweisungen zuerst
-            list.sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-            state.tasks = list;
-            if (state.currentUser) {
-              renderDashboard();
-            }
-          },
-          (err) => {
-            console.error("Fehler beim Laden der Aufgaben:", err);
-          }
-        );
-      } catch (error) {
-        console.error("Firebase Verbindungsfehler:", error);
-        state.tasks = buildInitialSeedTasks();
-        renderDemoAccounts();
-      }
-    }
-
-    // =========================================================================
-    // 4. AUTHENTIFIZIERUNG (LOGIN, SCHNELL-LOGIN, REGISTRIERUNG)
-    // =========================================================================
-    function renderDemoAccounts() {
-      const grid = document.getElementById("demo-accounts-grid");
-      if (!grid) return;
-
-      grid.innerHTML = state.employees
-        .map((emp) => {
-          const isSup = emp.role === "Vorgesetzter";
-          const rolePill = isSup
-            ? `<span class="text-[10.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-bronze/15 text-bronze border border-bronze/25">Vorgesetzter</span>`
-            : `<span class="text-[10.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sage/15 text-sage border border-sage/25">Mitarbeiter</span>`;
-
-          return `
-            <button type="button" data-demo-id="${escapeHtml(emp.id)}" class="demo-login-card text-left p-3.5 rounded-[12px] bg-white hover:bg-cream border border-sandBorder hover:border-bronze transition shadow-sm flex items-center gap-3 group">
-              <div class="w-10 h-10 rounded-xl ${isSup ? "bg-bronze text-cream" : "bg-ink text-cream"} font-semibold text-xs flex items-center justify-center shrink-0">
-                ${escapeHtml(getInitials(emp.name))}
-              </div>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-sm font-semibold text-ink truncate group-hover:text-bronze transition">${escapeHtml(emp.name)}</span>
-                  ${rolePill}
-                </div>
-                <div class="text-xs text-muted truncate mt-0.5">${escapeHtml(emp.department)}</div>
-              </div>
-              <span class="text-subtle group-hover:text-bronze group-hover:translate-x-0.5 transition text-sm">→</span>
-            </button>
-          `;
-        })
-        .join("");
-
-      grid.querySelectorAll(".demo-login-card").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const id = btn.getAttribute("data-demo-id");
-          const found = state.employees.find((e) => e.id === id);
-          if (found) {
-            loginAsEmployee(found);
-          }
-        });
-      });
-    }
-
-    function loginAsEmployee(employee) {
-      state.currentUser = employee;
-      state.activeTab = "all";
-      state.searchQuery = "";
-      state.priorityFilter = "all";
-      state.statusFilter = "all";
-
-      // UI umschalten
-      document.getElementById("auth-view").classList.add("hidden");
-      document.getElementById("app-view").classList.remove("hidden");
-
-      // Header-Profil befüllen
-      const isSup = employee.role === "Vorgesetzter";
-      document.getElementById("header-user-avatar").textContent = getInitials(employee.name);
-      document.getElementById("header-user-avatar").className = `w-8 h-8 rounded-lg ${isSup ? "bg-bronze" : "bg-ink"} text-cream font-semibold text-xs flex items-center justify-center shrink-0`;
-      document.getElementById("header-user-name").textContent = employee.name;
-      document.getElementById("header-user-dept").textContent = employee.department;
-
-      const roleBadge = document.getElementById("header-user-role-badge");
-      roleBadge.textContent = employee.role;
-      roleBadge.className = isSup
-        ? "text-[10.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-bronze/15 text-bronze border border-bronze/25"
-        : "text-[10.5px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-sage/15 text-sage border border-sage/25";
-
-      // Begrüßung & Vorgesetzten-Funktionen anpassen
-      document.getElementById("welcome-heading").textContent = `Guten Tag, ${employee.name}`;
-      document.getElementById("welcome-subtext").textContent = isSup
-        ? "Als Vorgesetzter können Sie eigene Aufgaben planen sowie gezielt Arbeitsaufträge an Mitarbeiter erteilen."
-        : "Verwalten Sie Ihre eigenen To-Dos und bearbeiten Sie Aufgaben, die Ihnen von Vorgesetzten erteilt wurden.";
-
-      document.getElementById("new-task-btn-label").textContent = isSup
-        ? "Aufgabe erstellen / zuweisen"
-        : "Eigene Aufgabe anlegen";
-
-      const teamTabBtn = document.getElementById("team-tab-btn");
-      if (isSup) {
-        teamTabBtn.classList.remove("hidden");
-      } else {
-        teamTabBtn.classList.add("hidden");
-      }
-
-      updateActiveTabButtons();
-      renderDashboard();
-      showToast(`Angemeldet als ${employee.name} (${employee.role})`, "success");
-    }
-
-    function logoutEmployee() {
-      state.currentUser = null;
-      document.getElementById("app-view").classList.add("hidden");
-      document.getElementById("auth-view").classList.remove("hidden");
-      document.getElementById("login-error").classList.add("hidden");
-      document.getElementById("register-error").classList.add("hidden");
-      showToast("Sie wurden abgemeldet. Wählen Sie ein Konto zum Wechseln.", "info");
-    }
-
-    // Tab-Wechsel zwischen Login & Registrierung
-    const tabLoginBtn = document.getElementById("tab-login-btn");
-    const tabRegisterBtn = document.getElementById("tab-register-btn");
-    const loginForm = document.getElementById("login-form");
-    const registerForm = document.getElementById("register-form");
-
-    tabLoginBtn.addEventListener("click", () => {
-      tabLoginBtn.className = "py-2.5 px-3 rounded-[8px] text-sm font-semibold bg-white text-ink shadow-sm transition";
-      tabRegisterBtn.className = "py-2.5 px-3 rounded-[8px] text-sm font-medium text-muted hover:text-ink transition";
-      loginForm.classList.remove("hidden");
-      registerForm.classList.add("hidden");
-    });
-
-    tabRegisterBtn.addEventListener("click", () => {
-      tabRegisterBtn.className = "py-2.5 px-3 rounded-[8px] text-sm font-semibold bg-white text-ink shadow-sm transition";
-      tabLoginBtn.className = "py-2.5 px-3 rounded-[8px] text-sm font-medium text-muted hover:text-ink transition";
-      registerForm.classList.remove("hidden");
-      loginForm.classList.add("hidden");
-    });
-
-    // Reguläres Login-Formular
-    loginForm.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const email = document.getElementById("login-email").value.trim().toLowerCase();
-      const password = document.getElementById("login-password").value;
-      const errorBox = document.getElementById("login-error");
-
-      const matched = state.employees.find((emp) => (emp.email || "").toLowerCase() === email);
-      if (!matched) {
-        errorBox.textContent = "Kein Mitarbeiterkonto mit dieser E-Mail-Adresse gefunden. Nutzen Sie den Schnell-Login links oder legen Sie ein neues Konto an.";
-        errorBox.classList.remove("hidden");
-        return;
-      }
-
-      if (matched.passwordHash && matched.passwordHash !== password) {
-        errorBox.textContent = "Das eingegebene Passwort ist nicht korrekt (Demo-Passwort: Becker1930!).";
-        errorBox.classList.remove("hidden");
-        return;
-      }
-
-      errorBox.classList.add("hidden");
-      loginForm.reset();
-      loginAsEmployee(matched);
-    });
-
-    // Registrierungs-Formular
-    registerForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const name = document.getElementById("reg-name").value.trim();
-      const role = document.getElementById("reg-role").value;
-      const department = document.getElementById("reg-dept").value;
-      const email = document.getElementById("reg-email").value.trim().toLowerCase();
-      const password = document.getElementById("reg-password").value;
-      const errorBox = document.getElementById("register-error");
-
-      if (state.employees.some((emp) => (emp.email || "").toLowerCase() === email)) {
-        errorBox.textContent = "Diese E-Mail-Adresse ist bereits im Portal registriert.";
-        errorBox.classList.remove("hidden");
-        return;
-      }
-
-      errorBox.classList.add("hidden");
-      const newEmpId = "emp-" + Date.now();
-      const newEmployee = {
-        id: newEmpId,
-        name,
-        role,
-        department,
-        email,
-        passwordHash: password
-      };
-
-      try {
-        if (isCloudReady && db && firebaseUser) {
-          await setDoc(doc(db, "artifacts", appId, "public", "data", "employees", newEmpId), newEmployee);
-        } else {
-          state.employees.push(newEmployee);
-          renderDemoAccounts();
-        }
-        registerForm.reset();
-        loginAsEmployee(newEmployee);
-      } catch (err) {
-        console.error("Registrierungsfehler:", err);
-        errorBox.textContent = "Konto konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.";
-        errorBox.classList.remove("hidden");
-      }
-    });
-
-    // =========================================================================
-    // 5. DASHBOARD RENDERING, KPIS & FILTERUNG
-    // =========================================================================
-    function renderDashboard() {
-      const user = state.currentUser;
-      if (!user) return;
-
-      // Aufgaben für den aktuellen Benutzer (für KPIs)
-      const myTasks = state.tasks.filter((t) => t.assigneeId === user.id);
-      const openTotal = myTasks.filter((t) => t.status !== "Erledigt").length;
-      const supervisorOpen = myTasks.filter((t) => t.status !== "Erledigt" && t.assignedBySupervisor).length;
-      const selfOpen = myTasks.filter((t) => t.status !== "Erledigt" && !t.assignedBySupervisor).length;
-      const completedTotal = myTasks.filter((t) => t.status === "Erledigt").length;
-
-      document.getElementById("kpi-open-total").textContent = openTotal;
-      document.getElementById("kpi-supervisor-open").textContent = supervisorOpen;
-      document.getElementById("kpi-self-open").textContent = selfOpen;
-      document.getElementById("kpi-completed").textContent = completedTotal;
-
-      // Gefilterte Liste nach aktivem Tab
-      let filtered = [...state.tasks];
-
-      if (state.activeTab === "team" && user.role === "Vorgesetzter") {
-        // Alle Aufgaben im Unternehmen
-      } else {
-        filtered = filtered.filter((t) => t.assigneeId === user.id);
-
-        if (state.activeTab === "supervisor") {
-          filtered = filtered.filter((t) => t.assignedBySupervisor === true);
-        } else if (state.activeTab === "self") {
-          filtered = filtered.filter((t) => !t.assignedBySupervisor);
-        } else if (state.activeTab === "completed") {
-          filtered = filtered.filter((t) => t.status === "Erledigt");
-        }
-      }
-
-      // Prioritätsfilter
-      if (state.priorityFilter !== "all") {
-        filtered = filtered.filter((t) => t.priority === state.priorityFilter);
-      }
-
-      // Statusfilter
-      if (state.statusFilter !== "all") {
-        filtered = filtered.filter((t) => t.status === state.statusFilter);
-      }
-
-      // Suchfeld (Titel, Beschreibung, Ersteller, Empfänger, Abteilung)
-      if (state.searchQuery.trim() !== "") {
-        const q = state.searchQuery.trim().toLowerCase();
-        filtered = filtered.filter((t) => {
-          return (
-            (t.title || "").toLowerCase().includes(q) ||
-            (t.description || "").toLowerCase().includes(q) ||
-            (t.creatorName || "").toLowerCase().includes(q) ||
-            (t.assigneeName || "").toLowerCase().includes(q) ||
-            (t.department || "").toLowerCase().includes(q)
-          );
-        });
-      }
-
-      const countLabel = document.getElementById("tasks-count-label");
-      countLabel.textContent = `${filtered.length} ${filtered.length === 1 ? "Aufgabe" : "Aufgaben"} angezeigt`;
-
-      renderTasksList(filtered);
-    }
-
-    function getPriorityBadgeHtml(priority) {
-      const map = {
-        Dringend: "bg-red-100 text-red-800 border-red-200",
-        Hoch: "bg-amber-100 text-amber-900 border-amber-200",
-        Mittel: "bg-sand text-ink border-sandBorder",
-        Niedrig: "bg-stone-100 text-muted border-stone-200"
-      };
-      const cls = map[priority] || map.Mittel;
-      return `<span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${cls}">${escapeHtml(priority)}</span>`;
-    }
-
-    function getStatusBadgeHtml(status) {
-      if (status === "Erledigt") {
-        return `<span class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>Erledigt
-        </span>`;
-      }
-      if (status === "In Bearbeitung") {
-        return `<span class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
-          <span class="w-1.5 h-1.5 rounded-full bg-amber-600 animate-pulse"></span>In Bearbeitung
-        </span>`;
-      }
-      return `<span class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-full bg-sand text-ink border border-sandBorder">
-        <span class="w-1.5 h-1.5 rounded-full bg-subtle"></span>Offen
-      </span>`;
-    }
-
-    function renderTasksList(tasks) {
-      const container = document.getElementById("tasks-list-container");
-      const user = state.currentUser;
-
-      if (tasks.length === 0) {
-        container.innerHTML = `
-          <div class="bg-white border border-sandBorder rounded-[14px] p-10 text-center shadow-soft">
-            <div class="w-12 h-12 rounded-2xl bg-sand mx-auto flex items-center justify-center text-bronze mb-3">
-              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-            <h3 class="font-display text-xl font-medium text-ink">Keine Aufgaben in dieser Ansicht</h3>
-            <p class="text-sm text-muted mt-1 max-w-md mx-auto">Passen Sie die Filter an oder legen Sie über den Button oben rechts eine neue Aufgabe an.</p>
-          </div>
-        `;
-        return;
-      }
-
-      container.innerHTML = tasks
-        .map((task) => {
-          const isSupervisorAssigned = Boolean(task.assignedBySupervisor);
-          const isCompleted = task.status === "Erledigt";
-
-          // Herkunfts-Badge & Transparenztext
-          const originBadge = isSupervisorAssigned
-            ? `<span class="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1 rounded-full bg-bronze/15 text-bronze border border-bronze/30">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" /></svg>
-                Vom Vorgesetzten erteilt
-              </span>`
-            : `<span class="inline-flex items-center gap-1.5 text-[11.5px] font-semibold px-3 py-1 rounded-full bg-sage/15 text-sage border border-sage/30">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487z" /></svg>
-                Selbst festgelegt
-              </span>`;
-
-          const issuedByLabel = isSupervisorAssigned
-            ? `Erteilt von: <strong class="text-ink">${escapeHtml(task.creatorName)} (${escapeHtml(task.creatorRole || "Vorgesetzter")})</strong>`
-            : `Selbst erstellt von: <strong class="text-ink">${escapeHtml(task.creatorName)}</strong>`;
-
-          // Schutzlogik für Löschen: Vom Vorgesetzten erteilte Aufgaben dürfen nur vom Ersteller oder einem Vorgesetzten gelöscht werden
-          const canDelete = !isSupervisorAssigned || user.role === "Vorgesetzter" || task.creatorId === user.id;
-
-          // Notizen / Rückmeldungen
-          const notesList = Array.isArray(task.notes) ? task.notes : [];
-          const notesHtml = notesList.length
-            ? `<div class="mt-3 pt-3 border-t border-sandBorder/80 space-y-2">
-                <div class="text-[11px] font-semibold uppercase tracking-wider text-subtle">Rückmeldungen &amp; Verlauf (${notesList.length})</div>
-                ${notesList
-                  .map(
-                    (n) => `
-                  <div class="bg-cream border border-sandBorder/90 rounded-[9px] px-3 py-2 text-xs">
-                    <div class="flex items-center justify-between gap-2 text-[11px] text-subtle mb-0.5">
-                      <span class="font-semibold text-ink">${escapeHtml(n.author)}</span>
-                      <span>${escapeHtml(n.timestamp)}</span>
-                    </div>
-                    <p class="text-muted leading-relaxed">${escapeHtml(n.text)}</p>
-                  </div>
-                `
-                  )
-                  .join("")}
-              </div>`
-            : "";
-
-          return `
-            <article class="card-manufaktur p-5 sm:p-6 ${isSupervisorAssigned ? "border-l-4 border-l-bronze" : "border-l-4 border-l-sage"} ${isCompleted ? "opacity-85 bg-cream/70" : ""}">
-              <!-- Kopfzeile der Karte: Herkunft, Abteilung, Priorität, Status -->
-              <div class="flex items-center justify-between gap-3 flex-wrap mb-3">
-                <div class="flex items-center gap-2 flex-wrap">
+        return `
+          <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''}">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div class="space-y-1.5">
+                <div class="flex flex-wrap items-center gap-2">
                   ${originBadge}
-                  <span class="text-xs font-medium text-muted bg-sand px-2.5 py-0.5 rounded-full border border-sandBorder">
-                    ${escapeHtml(task.department || "Allgemein")}
+                  <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border ${prioColors[t.prioritaet] || prioColors.mittel}">
+                    Priorität: ${t.prioritaet}
                   </span>
-                  ${getPriorityBadgeHtml(task.priority || "Mittel")}
                 </div>
-                <div class="flex items-center gap-2">
-                  ${getStatusBadgeHtml(task.status || "Offen")}
-                </div>
+                <h3 class="font-serif text-lg font-medium ${isDone ? 'line-through text-subtle' : 'text-ink'}">${t.titel}</h3>
               </div>
 
-              <!-- Titel & Beschreibung -->
-              <div class="mb-4">
-                <h3 class="font-display text-xl font-medium ${isCompleted ? "line-through text-muted" : "text-ink"}">
-                  ${escapeHtml(task.title)}
-                </h3>
-                ${
-                  task.description
-                    ? `<p class="text-sm text-muted mt-1.5 leading-relaxed">${escapeHtml(task.description)}</p>`
-                    : ""
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="toggleTaskStatus(${t.id}, '${t.status}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
+                  ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
+                </button>
+                ${canDelete ? `<button type="button" onclick="deleteTask(${t.id})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
+              </div>
+            </div>
+
+            ${t.beschreibung ? `<p class="text-sm text-muted mt-2 leading-relaxed">${t.beschreibung}</p>` : ''}
+
+            <div class="mt-4 pt-3 border-t border-sandBorder grid sm:grid-cols-2 gap-2 text-xs text-muted">
+              <div>
+                <span class="text-subtle">Erteilt von:</span>
+                <strong class="text-ink">${t.auftraggeber_name}</strong>
+                (${t.auftraggeber_rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})
+              </div>
+              <div>
+                <span class="text-subtle">Zugewiesen an:</span>
+                <strong class="text-ink">${t.empfaenger_name}</strong>
+              </div>
+              <div>
+                <span class="text-subtle">Erteilt am:</span>
+                <strong class="text-ink">${formatDateTime(t.erteilt_am)}</strong>
+              </div>
+              <div>
+                ${isDone && t.erledigt_am
+                  ? `<span class="text-sage font-semibold">Erledigt am: ${formatDateTime(t.erledigt_am)}</span>`
+                  : `<span class="text-subtle">Fällig am:</span> <strong class="text-ink">${t.faellig_am ? new Date(t.faellig_am).toLocaleDateString('de-DE') : 'Keine Frist'}</strong>`
                 }
               </div>
-
-              <!-- Transparenz-Box: Wer, Wann, Zugewiesen an, Fälligkeit -->
-              <div class="rounded-[11px] bg-sand/75 border border-sandBorder px-4 py-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                <div>
-                  <span class="block text-[10.5px] font-semibold uppercase tracking-wider text-subtle">Herkunft / Auftraggeber</span>
-                  <span class="text-muted mt-0.5 block">${issuedByLabel}</span>
-                </div>
-                <div>
-                  <span class="block text-[10.5px] font-semibold uppercase tracking-wider text-subtle">Erteilt am</span>
-                  <span class="font-medium text-ink mt-0.5 block">${escapeHtml(task.createdAtFormatted || "—")}</span>
-                </div>
-                <div>
-                  <span class="block text-[10.5px] font-semibold uppercase tracking-wider text-subtle">Zugewiesen an</span>
-                  <span class="font-semibold text-ink mt-0.5 block">${escapeHtml(task.assigneeName)}</span>
-                </div>
-                <div>
-                  <span class="block text-[10.5px] font-semibold uppercase tracking-wider text-subtle">
-                    ${isCompleted && task.completedAtFormatted ? "Erledigt am" : "Fälligkeitsdatum"}
-                  </span>
-                  <span class="font-medium ${isCompleted ? "text-emerald-800" : "text-ink"} mt-0.5 block">
-                    ${
-                      isCompleted && task.completedAtFormatted
-                        ? escapeHtml(task.completedAtFormatted)
-                        : task.dueDate
-                        ? escapeHtml(formatGermanDateOnly(task.dueDate))
-                        : "Kein festes Datum"
-                    }
-                  </span>
-                </div>
-              </div>
-
-              <!-- Rückmeldungen -->
-              ${notesHtml}
-
-              <!-- Rückmeldungs-Eingabe (aufklappbar) -->
-              <div id="note-box-${escapeHtml(task.id)}" class="hidden mt-3 pt-3 border-t border-sandBorder">
-                <div class="flex gap-2">
-                  <input id="note-input-${escapeHtml(task.id)}" type="text" placeholder="Kurze Rückmeldung oder Statusnotiz eingeben..." class="flex-1 px-3 py-2 rounded-[9px] bg-cream border border-sandBorder text-xs text-ink focus:outline-none focus:border-bronze" />
-                  <button type="button" data-action="save-note" data-id="${escapeHtml(task.id)}" class="px-3.5 py-2 rounded-[9px] bg-ink text-cream text-xs font-semibold hover:bg-muted transition">
-                    Notiz speichern
-                  </button>
-                </div>
-              </div>
-
-              <!-- Aktionsleiste -->
-              <div class="mt-4 pt-3.5 border-t border-sandBorder flex items-center justify-between gap-3 flex-wrap">
-                <!-- Status-Umschalter -->
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-[11px] font-semibold uppercase tracking-wider text-subtle mr-1">Status:</span>
-                  <button type="button" data-action="set-status" data-id="${escapeHtml(task.id)}" data-status="Offen" class="px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
-                    task.status === "Offen"
-                      ? "bg-ink text-cream border-ink"
-                      : "bg-white text-muted border-sandBorder hover:text-ink"
-                  }">
-                    Offen
-                  </button>
-                  <button type="button" data-action="set-status" data-id="${escapeHtml(task.id)}" data-status="In Bearbeitung" class="px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
-                    task.status === "In Bearbeitung"
-                      ? "bg-amber-600 text-white border-amber-600"
-                      : "bg-white text-muted border-sandBorder hover:text-ink"
-                  }">
-                    In Bearbeitung
-                  </button>
-                  <button type="button" data-action="set-status" data-id="${escapeHtml(task.id)}" data-status="Erledigt" class="px-2.5 py-1 rounded-lg text-xs font-medium border transition ${
-                    task.status === "Erledigt"
-                      ? "bg-emerald-700 text-white border-emerald-700"
-                      : "bg-white text-muted border-sandBorder hover:text-ink"
-                  }">
-                    ✓ Erledigt
-                  </button>
-                </div>
-
-                <!-- Bearbeiten, Notiz, Löschen -->
-                <div class="flex items-center gap-2">
-                  <button type="button" data-action="toggle-note" data-id="${escapeHtml(task.id)}" class="px-2.5 py-1.5 rounded-lg border border-sandBorder bg-white hover:bg-sand text-xs font-medium text-muted hover:text-ink transition">
-                    + Rückmeldung
-                  </button>
-                  <button type="button" data-action="edit-task" data-id="${escapeHtml(task.id)}" class="px-2.5 py-1.5 rounded-lg border border-sandBorder bg-white hover:bg-sand text-xs font-medium text-ink transition">
-                    Bearbeiten
-                  </button>
-                  ${
-                    canDelete
-                      ? `<button type="button" data-action="delete-task" data-id="${escapeHtml(task.id)}" class="px-2.5 py-1.5 rounded-lg border border-red-200 bg-red-50/70 hover:bg-red-100 text-xs font-medium text-red-700 transition">
-                          Löschen
-                        </button>`
-                      : `<span title="Vom Vorgesetzten erteilte Aufgaben können nur vom Vorgesetzten gelöscht werden" class="px-2.5 py-1.5 rounded-lg border border-sandBorder bg-sand/50 text-[11px] text-subtle cursor-not-allowed">
-                          Geschützt
-                        </span>`
-                  }
-                </div>
-              </div>
-            </article>
-          `;
-        })
-        .join("");
+            </div>
+          </div>
+        `;
+      }).join('');
     }
 
-    // =========================================================================
-    // 6. INTERAKTIONEN AUF AUFGABEN (STATUS, NOTIZ, BEARBEITEN, LÖSCHEN)
-    // =========================================================================
-    document.getElementById("tasks-list-container").addEventListener("click", async (e) => {
-      const btn = e.target.closest("[data-action]");
-      if (!btn) return;
-
-      const action = btn.getAttribute("data-action");
-      const taskId = btn.getAttribute("data-id");
-      const task = state.tasks.find((t) => t.id === taskId);
-      if (!task) return;
-
-      if (action === "set-status") {
-        const nextStatus = btn.getAttribute("data-status");
-        if (task.status === nextStatus) return;
-
-        const updates = {
-          status: nextStatus,
-          completedAtFormatted: nextStatus === "Erledigt" ? formatGermanDateTime(Date.now()) : ""
-        };
-
-        try {
-          if (isCloudReady && db && firebaseUser) {
-            await updateDoc(doc(db, "artifacts", appId, "public", "data", "tasks", taskId), updates);
-          } else {
-            Object.assign(task, updates);
-            renderDashboard();
-          }
-          showToast(`Status auf „${nextStatus}“ aktualisiert.`, "success");
-        } catch (err) {
-          console.error("Status-Update fehlgeschlagen:", err);
-          showToast("Status konnte nicht gespeichert werden.", "error");
-        }
-      } else if (action === "toggle-note") {
-        const box = document.getElementById(`note-box-${taskId}`);
-        if (box) {
-          box.classList.toggle("hidden");
-          if (!box.classList.contains("hidden")) {
-            const input = document.getElementById(`note-input-${taskId}`);
-            if (input) input.focus();
-          }
-        }
-      } else if (action === "save-note") {
-        const input = document.getElementById(`note-input-${taskId}`);
-        const text = input ? input.value.trim() : "";
-        if (!text) return;
-
-        const existingNotes = Array.isArray(task.notes) ? [...task.notes] : [];
-        existingNotes.push({
-          author: `${state.currentUser.name} (${state.currentUser.role})`,
-          text,
-          timestamp: formatGermanDateTime(Date.now())
-        });
-
-        try {
-          if (isCloudReady && db && firebaseUser) {
-            await updateDoc(doc(db, "artifacts", appId, "public", "data", "tasks", taskId), {
-              notes: existingNotes
-            });
-          } else {
-            task.notes = existingNotes;
-            renderDashboard();
-          }
-          showToast("Rückmeldung zur Aufgabe gespeichert.", "success");
-        } catch (err) {
-          console.error("Notiz-Fehler:", err);
-          showToast("Notiz konnte nicht gespeichert werden.", "error");
-        }
-      } else if (action === "edit-task") {
-        openTaskModal(task);
-      } else if (action === "delete-task") {
-        const confirmed = await askConfirmation(
-          "Aufgabe endgültig löschen?",
-          `Möchten Sie die Aufgabe „${task.title}“ wirklich unwiderruflich entfernen?`
-        );
-        if (!confirmed) return;
-
-        try {
-          if (isCloudReady && db && firebaseUser) {
-            await deleteDoc(doc(db, "artifacts", appId, "public", "data", "tasks", taskId));
-          } else {
-            state.tasks = state.tasks.filter((t) => t.id !== taskId);
-            renderDashboard();
-          }
-          showToast("Aufgabe wurde gelöscht.", "info");
-        } catch (err) {
-          console.error("Löschfehler:", err);
-          showToast("Aufgabe konnte nicht gelöscht werden.", "error");
-        }
-      }
-    });
-
-    // =========================================================================
-    // 7. MODAL: AUFGABE ERSTELLEN & BEARBEITEN
-    // =========================================================================
-    function populateAssigneeDropdown() {
-      const select = document.getElementById("task-assignee-select");
-      if (!select) return;
-
-      select.innerHTML = state.employees
-        .map(
-          (emp) =>
-            `<option value="${escapeHtml(emp.id)}">${escapeHtml(emp.name)} (${escapeHtml(emp.role)} · ${escapeHtml(emp.department)})</option>`
-        )
-        .join("");
-    }
-
-    function updateOriginPreview() {
-      const user = state.currentUser;
-      const select = document.getElementById("task-assignee-select");
-      const previewText = document.getElementById("origin-preview-text");
-      const previewPill = document.getElementById("origin-preview-pill");
-
-      if (!user || !select) return;
-      const targetId = select.value;
-      const targetEmp = state.employees.find((e) => e.id === targetId);
-
-      // Regel: Wenn ein Vorgesetzter die Aufgabe an einen Mitarbeiter (oder jemand anderen) vergibt, ist sie "Vom Vorgesetzten erteilt"
-      const isSupervisorDirective = user.role === "Vorgesetzter" && targetId !== user.id;
-
-      if (isSupervisorDirective) {
-        previewText.innerHTML = `Wird als <strong>„Vom Vorgesetzten erteilt“</strong> durch <strong>${escapeHtml(user.name)}</strong> an <strong>${escapeHtml(targetEmp ? targetEmp.name : "")}</strong> dokumentiert.`;
-        previewPill.textContent = "Vom Vorgesetzten erteilt";
-        previewPill.className = "shrink-0 px-2.5 py-1 rounded-full font-semibold bg-bronze/15 text-bronze border border-bronze/25";
-      } else {
-        previewText.innerHTML = `Wird als <strong>„Selbst festgelegt“</strong> von <strong>${escapeHtml(user.name)}</strong> mit aktuellem Zeitstempel gespeichert.`;
-        previewPill.textContent = "Selbst festgelegt";
-        previewPill.className = "shrink-0 px-2.5 py-1 rounded-full font-semibold bg-sage/15 text-sage border border-sage/25";
-      }
-    }
-
-    function openTaskModal(existingTask = null) {
-      const modal = document.getElementById("task-modal");
-      const user = state.currentUser;
-      if (!user) return;
-
-      populateAssigneeDropdown();
-
-      const idInput = document.getElementById("task-id-input");
-      const titleInput = document.getElementById("task-title-input");
-      const descInput = document.getElementById("task-desc-input");
-      const assigneeSelect = document.getElementById("task-assignee-select");
-      const prioritySelect = document.getElementById("task-priority-select");
-      const deptSelect = document.getElementById("task-dept-select");
-      const dueInput = document.getElementById("task-due-input");
-      const assigneeHint = document.getElementById("assignee-hint");
-
-      const isSup = user.role === "Vorgesetzter";
-
-      if (existingTask) {
-        document.getElementById("task-modal-badge").textContent = "Aufgabe bearbeiten";
-        document.getElementById("task-modal-title").textContent = "Aufgabendetails anpassen";
-        idInput.value = existingTask.id;
-        titleInput.value = existingTask.title || "";
-        descInput.value = existingTask.description || "";
-        assigneeSelect.value = existingTask.assigneeId || user.id;
-        prioritySelect.value = existingTask.priority || "Mittel";
-        deptSelect.value = existingTask.department || "Maniküre & Stahlwaren";
-        dueInput.value = existingTask.dueDate || "";
-        // Empfänger beim Bearbeiten fixieren, damit Herkunft konsistent bleibt
-        assigneeSelect.disabled = true;
-        assigneeHint.textContent = "Der Empfänger einer bestehenden Aufgabe ist fest dokumentiert.";
-      } else {
-        document.getElementById("task-modal-badge").textContent = isSup ? "Aufgabe / Weisung" : "Eigene Aufgabe";
-        document.getElementById("task-modal-title").textContent = isSup ? "Aufgabe erstellen oder zuweisen" : "Neue eigene Aufgabe anlegen";
-        idInput.value = "";
-        titleInput.value = "";
-        descInput.value = "";
-        assigneeSelect.value = user.id;
-        prioritySelect.value = "Mittel";
-        deptSelect.value = state.employees.find((e) => e.id === user.id)?.department?.includes("Galvanik")
-          ? "Galvanik / Vitaloy"
-          : "Maniküre & Stahlwaren";
-        dueInput.value = "";
-
-        if (isSup) {
-          assigneeSelect.disabled = false;
-          assigneeHint.textContent = "Wählen Sie sich selbst oder einen Mitarbeiter im Unternehmen aus.";
-        } else {
-          assigneeSelect.disabled = true;
-          assigneeHint.textContent = "Mitarbeiter legen Aufgaben für sich selbst fest.";
-        }
-      }
-
-      updateOriginPreview();
-      modal.classList.remove("hidden");
-      titleInput.focus();
-    }
-
-    function closeTaskModal() {
-      document.getElementById("task-modal").classList.add("hidden");
-    }
-
-    document.getElementById("task-assignee-select").addEventListener("change", updateOriginPreview);
-    document.getElementById("open-task-modal-btn").addEventListener("click", () => openTaskModal(null));
-    document.getElementById("close-task-modal-btn").addEventListener("click", closeTaskModal);
-    document.getElementById("cancel-task-modal-btn").addEventListener("click", closeTaskModal);
-
-    document.getElementById("task-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const user = state.currentUser;
-      if (!user) return;
-
-      const existingId = document.getElementById("task-id-input").value.trim();
-      const title = document.getElementById("task-title-input").value.trim();
-      const description = document.getElementById("task-desc-input").value.trim();
-      const assigneeId = document.getElementById("task-assignee-select").value || user.id;
-      const priority = document.getElementById("task-priority-select").value;
-      const department = document.getElementById("task-dept-select").value;
-      const dueDate = document.getElementById("task-due-input").value;
-
-      if (!title) return;
-
-      const targetEmp = state.employees.find((emp) => emp.id === assigneeId) || user;
-
-      if (existingId) {
-        // Bestehende Aufgabe aktualisieren
-        const updates = {
-          title,
-          description,
-          priority,
-          department,
-          dueDate
-        };
-
-        try {
-          if (isCloudReady && db && firebaseUser) {
-            await updateDoc(doc(db, "artifacts", appId, "public", "data", "tasks", existingId), updates);
-          } else {
-            const idx = state.tasks.findIndex((t) => t.id === existingId);
-            if (idx !== -1) Object.assign(state.tasks[idx], updates);
-            renderDashboard();
-          }
-          closeTaskModal();
-          showToast("Änderungen an der Aufgabe gespeichert.", "success");
-        } catch (err) {
-          console.error("Update-Fehler:", err);
-          showToast("Aufgabe konnte nicht aktualisiert werden.", "error");
-        }
-      } else {
-        // Neue Aufgabe erstellen mit exakt dokumentiertem Ersteller & Zeitstempel
-        const nowMs = Date.now();
-        const isSupervisorDirective = user.role === "Vorgesetzter" && targetEmp.id !== user.id;
-
-        const newTask = {
-          title,
-          description,
-          assigneeId: targetEmp.id,
-          assigneeName: targetEmp.name,
-          creatorId: user.id,
-          creatorName: user.name,
-          creatorRole: user.role,
-          assignedBySupervisor: isSupervisorDirective,
-          priority,
-          department,
-          status: "Offen",
-          dueDate: dueDate || "",
-          createdAtMs: nowMs,
-          createdAtFormatted: formatGermanDateTime(nowMs),
-          completedAtFormatted: "",
-          notes: []
-        };
-
-        try {
-          if (isCloudReady && db && firebaseUser) {
-            await addDoc(collection(db, "artifacts", appId, "public", "data", "tasks"), newTask);
-          } else {
-            state.tasks.unshift({ id: "task-" + nowMs, ...newTask });
-            renderDashboard();
-          }
-          closeTaskModal();
-          showToast(
-            isSupervisorDirective
-              ? `Aufgabe an ${targetEmp.name} erteilt.`
-              : "Eigene Aufgabe erfolgreich angelegt.",
-            "success"
-          );
-        } catch (err) {
-          console.error("Speicherfehler:", err);
-          showToast("Aufgabe konnte nicht gespeichert werden.", "error");
-        }
-      }
-    });
-
-    // =========================================================================
-    // 8. MODAL: NEUES MITARBEITER-KONTO IM DASHBOARD ANLEGEN
-    // =========================================================================
-    const empModal = document.getElementById("employee-modal");
-    document.getElementById("open-new-employee-btn").addEventListener("click", () => {
-      empModal.classList.remove("hidden");
-      document.getElementById("emp-name").focus();
-    });
-    document.getElementById("close-emp-modal-btn").addEventListener("click", () => empModal.classList.add("hidden"));
-    document.getElementById("cancel-emp-modal-btn").addEventListener("click", () => empModal.classList.add("hidden"));
-
-    document.getElementById("new-employee-form").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const name = document.getElementById("emp-name").value.trim();
-      const role = document.getElementById("emp-role").value;
-      const department = document.getElementById("emp-dept").value;
-      const email = document.getElementById("emp-email").value.trim().toLowerCase();
-
-      if (state.employees.some((emp) => (emp.email || "").toLowerCase() === email)) {
-        showToast("Diese E-Mail-Adresse existiert bereits.", "error");
-        return;
-      }
-
-      const newEmp = {
-        id: "emp-" + Date.now(),
-        name,
-        role,
-        department,
-        email,
-        passwordHash: "Becker1930!"
-      };
-
+    // Start: Abteilungen für Registrierung laden & gespeicherte Sitzung prüfen
+    (async function init() {
       try {
-        if (isCloudReady && db && firebaseUser) {
-          await setDoc(doc(db, "artifacts", appId, "public", "data", "employees", newEmp.id), newEmp);
-        } else {
-          state.employees.push(newEmp);
-          renderDemoAccounts();
-          populateAssigneeDropdown();
-        }
-        document.getElementById("new-employee-form").reset();
-        empModal.classList.add("hidden");
-        showToast(`Mitarbeiter ${name} (${role}) wurde angelegt.`, "success");
-      } catch (err) {
-        console.error("Fehler beim Anlegen des Mitarbeiters:", err);
-        showToast("Mitarbeiter konnte nicht gespeichert werden.", "error");
+        const abteilungen = await apiFetch('/api/abteilungen');
+        document.getElementById('regAbteilung').innerHTML =
+          '<option value="">Abteilung wählen...</option>' +
+          abteilungen.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
+      } catch (_) {}
+
+      const savedUser = sessionStorage.getItem('becker_user');
+      if (savedUser && getToken()) {
+        await enterPortal(JSON.parse(savedUser));
       }
-    });
-
-    // =========================================================================
-    // 9. TABS, SUCHE, FILTER & LOGOUT
-    // =========================================================================
-    function updateActiveTabButtons() {
-      document.querySelectorAll(".view-tab-btn").forEach((btn) => {
-        const tab = btn.getAttribute("data-tab");
-        if (tab === state.activeTab) {
-          if (tab === "team") {
-            btn.className = "view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-semibold bg-bronze text-cream shadow-sm transition";
-          } else {
-            btn.className = "view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-semibold bg-ink text-cream shadow-sm transition";
-          }
-        } else {
-          if (tab === "team") {
-            btn.className = "view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-medium text-bronze border border-bronze/30 bg-bronze/10 hover:bg-bronze/20 transition";
-          } else {
-            btn.className = "view-tab-btn px-3.5 py-2 rounded-[9px] text-xs sm:text-sm font-medium text-muted hover:text-ink hover:bg-cream/70 transition";
-          }
-        }
-      });
-    }
-
-    document.getElementById("view-tabs").addEventListener("click", (e) => {
-      const btn = e.target.closest(".view-tab-btn");
-      if (!btn) return;
-      state.activeTab = btn.getAttribute("data-tab");
-      updateActiveTabButtons();
-      renderDashboard();
-    });
-
-    document.getElementById("search-input").addEventListener("input", (e) => {
-      state.searchQuery = e.target.value;
-      renderDashboard();
-    });
-
-    document.getElementById("filter-priority").addEventListener("change", (e) => {
-      state.priorityFilter = e.target.value;
-      renderDashboard();
-    });
-
-    document.getElementById("filter-status").addEventListener("change", (e) => {
-      state.statusFilter = e.target.value;
-      renderDashboard();
-    });
-
-    document.getElementById("logout-btn").addEventListener("click", logoutEmployee);
-
-    // Start der Anwendung
-    renderDemoAccounts();
-    initFirebaseAndData();
+    })();
   </script>
 </body>
 </html>
