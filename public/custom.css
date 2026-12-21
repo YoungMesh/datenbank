@@ -1,279 +1,392 @@
-/* Becker Solingen – minimalistische Oberfläche
-   Die Datei ergänzt das bestehende Tailwind-Layout. Die Anwendungslogik bleibt unverändert. */
+/* Becker Solingen – Apple-inspirierter, minimalistischer UI-Look
+   Systemschrift (SF Pro auf Apple-Geräten), ruhige Flächen und dezente Motion. */
 
 :root {
-  --page: #f7f8fa;
+  --page: #f5f5f7;
   --surface: #ffffff;
-  --surface-soft: #f1f3f5;
-  --ink: #17191c;
-  --muted: #68717c;
-  --line: #e5e8ec;
-  --accent: #9a6a35;
-  --accent-hover: #805629;
-  --success: #34745a;
-  --radius: 16px;
-  --shadow: 0 8px 28px rgba(20, 28, 38, .055);
-  --ease: cubic-bezier(.2, .75, .25, 1);
+  --surface-soft: #f5f5f7;
+  --ink: #1d1d1f;
+  --muted: #6e6e73;
+  --line: #e8e8ed;
+  --accent: #0071e3;
+  --accent-hover: #0077ed;
+  --success: #248a52;
+  --radius: 18px;
+  --shadow: 0 12px 36px rgba(0, 0, 0, .045);
+  --ease: cubic-bezier(.22, 1, .36, 1);
 }
 
 * { box-sizing: border-box; }
 
-html { scroll-behavior: smooth; }
+html {
+  scroll-behavior: smooth;
+  background: var(--page);
+}
 
 body {
+  margin: 0;
   background: var(--page) !important;
   color: var(--ink) !important;
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "Helvetica Neue", Helvetica, Arial, sans-serif !important;
+  letter-spacing: -.015em;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 button, input, textarea, select {
   font: inherit;
+  letter-spacing: inherit;
 }
 
 button {
   cursor: pointer;
-  transition: background-color .22s var(--ease), color .22s var(--ease),
-    border-color .22s var(--ease), box-shadow .22s var(--ease),
-    transform .22s var(--ease), opacity .22s var(--ease);
+  transition: color .25s var(--ease), background .25s var(--ease),
+    border-color .25s var(--ease), box-shadow .25s var(--ease),
+    transform .25s var(--ease), opacity .25s var(--ease);
 }
 
-button:active { transform: scale(.985); }
+button:active { transform: scale(.975); }
 
 input, textarea, select {
   color: var(--ink) !important;
-  border-color: var(--line) !important;
-  border-radius: 11px !important;
   background: #fff !important;
-  transition: border-color .2s ease, box-shadow .2s ease, background .2s ease !important;
+  border: 1px solid #d2d2d7 !important;
+  border-radius: 12px !important;
+  box-shadow: none !important;
+  transition: border-color .2s ease, box-shadow .2s ease !important;
 }
+
+input::placeholder, textarea::placeholder { color: #a1a1a6; }
 
 input:focus, textarea:focus, select:focus {
   outline: none !important;
-  border-color: rgba(154, 106, 53, .65) !important;
-  box-shadow: 0 0 0 4px rgba(154, 106, 53, .10) !important;
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, .13) !important;
 }
 
 label {
-  color: #606a75 !important;
-  letter-spacing: .025em;
+  color: #515154 !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  letter-spacing: -.005em;
 }
 
 #authScreen {
-  padding: clamp(16px, 4vw, 48px) !important;
-  animation: page-in .55s var(--ease) both;
+  padding: clamp(18px, 4vw, 56px) !important;
+  animation: rise-in .7s var(--ease) both;
 }
 
 #authScreen > div {
-  max-width: 880px !important;
-  border: 1px solid var(--line) !important;
-  border-radius: 22px !important;
-  box-shadow: 0 24px 70px rgba(25, 32, 42, .09) !important;
-  overflow: hidden;
+  max-width: 900px !important;
+  grid-template-columns: minmax(270px, .85fr) minmax(0, 1.15fr);
+  border: 1px solid rgba(0, 0, 0, .045) !important;
+  border-radius: 26px !important;
+  background: var(--surface) !important;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, .075) !important;
 }
 
 #authScreen > div > div:first-child {
-  background: #191d22 !important;
-  padding: clamp(28px, 4vw, 44px) !important;
+  background: #1d1d1f !important;
+  color: #f5f5f7 !important;
+  padding: clamp(30px, 4vw, 48px) !important;
 }
-
-#authScreen h1,
-#authScreen h2,
-#appScreen h2,
-#taskList h3,
-#appScreen .font-serif {
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif !important;
-  letter-spacing: -.045em;
-}
-
-#authScreen h1 { font-weight: 600 !important; }
-#authScreen h1 span { color: #d7ad7d !important; }
 
 #authScreen > div > div:last-child {
   background: #fff !important;
-  padding: clamp(28px, 4vw, 48px) !important;
+  padding: clamp(30px, 4vw, 52px) !important;
 }
 
-#authScreen button {
-  border-radius: 11px !important;
+#authScreen h1 {
+  font-family: inherit !important;
+  font-size: clamp(30px, 3.2vw, 40px) !important;
+  line-height: 1.08 !important;
+  letter-spacing: -.055em !important;
+  font-weight: 650 !important;
+}
+
+#authScreen h1 span {
+  color: #a1a1a6 !important;
+  font-style: normal !important;
+}
+
+#authScreen p {
+  letter-spacing: -.01em;
+}
+
+#authScreen > div > div:first-child > span {
+  background: rgba(255,255,255,.09) !important;
+  color: #e5e5ea !important;
+  border-color: rgba(255,255,255,.12) !important;
+  letter-spacing: .04em !important;
+}
+
+#authScreen > div > div:first-child button {
+  background: rgba(255,255,255,.055) !important;
+  border: 1px solid rgba(255,255,255,.09) !important;
+  border-radius: 12px !important;
+  padding: 12px 13px !important;
+}
+
+#authScreen > div > div:first-child button:hover {
+  background: rgba(255,255,255,.12) !important;
+  border-color: rgba(255,255,255,.18) !important;
+  transform: translateX(3px);
+}
+
+#authScreen > div > div:first-child button span:last-child {
+  color: #b7b7bd !important;
+}
+
+#authScreen .bg-sand {
+  background: #f5f5f7 !important;
+}
+
+#authScreen #tabLoginBtn,
+#authScreen #tabRegisterBtn {
+  border-radius: 9px !important;
+  padding: 9px 15px !important;
+}
+
+#authScreen #tabLoginBtn.bg-white,
+#authScreen #tabRegisterBtn.bg-white {
+  background: #fff !important;
+  box-shadow: 0 1px 4px rgba(0,0,0,.09) !important;
+}
+
+#authScreen form { animation: fade-in .35s var(--ease) both; }
+
+#authScreen form input,
+#authScreen form select {
+  min-height: 45px;
+  padding-left: 13px !important;
+  padding-right: 13px !important;
+  font-size: 14px !important;
 }
 
 #authScreen form button[type="submit"],
 #appScreen form button[type="submit"] {
-  background: var(--ink) !important;
+  min-height: 46px;
+  background: var(--accent) !important;
   color: #fff !important;
-  border: 1px solid var(--ink) !important;
+  border: 1px solid var(--accent) !important;
+  border-radius: 999px !important;
+  font-size: 14px !important;
+  font-weight: 600 !important;
   box-shadow: none !important;
 }
 
 #authScreen form button[type="submit"]:hover,
 #appScreen form button[type="submit"]:hover {
-  background: #343a42 !important;
-  border-color: #343a42 !important;
+  background: var(--accent-hover) !important;
+  border-color: var(--accent-hover) !important;
   transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(0, 113, 227, .18) !important;
 }
 
-#appScreen {
-  animation: page-in .45s var(--ease) both;
-}
+#appScreen { animation: fade-in .55s var(--ease) both; }
 
 #appScreen header {
-  background: rgba(255,255,255,.88) !important;
-  border-color: var(--line) !important;
-  box-shadow: 0 1px 0 rgba(20, 28, 38, .025);
+  background: rgba(255,255,255,.82) !important;
+  border-bottom: 1px solid rgba(0,0,0,.07) !important;
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
 }
 
 #appScreen header > div {
-  max-width: 1200px !important;
+  max-width: 1240px !important;
   min-height: 66px;
+  padding-top: 12px !important;
+  padding-bottom: 12px !important;
 }
 
 #appScreen header .font-serif {
-  font-size: 15px !important;
+  font-family: inherit !important;
+  font-size: 13px !important;
   font-weight: 700 !important;
-  letter-spacing: .08em !important;
+  letter-spacing: .095em !important;
+}
+
+#appScreen header button {
+  border-radius: 999px !important;
+  background: #f5f5f7 !important;
+  border-color: #e5e5ea !important;
+  color: #424245 !important;
+  padding: 9px 15px !important;
+}
+
+#appScreen header button:hover {
+  background: #e9e9ed !important;
 }
 
 #appScreen main {
-  max-width: 1200px !important;
-  padding-top: clamp(24px, 4vw, 42px) !important;
-  padding-bottom: 56px !important;
+  max-width: 1240px !important;
+  padding-top: clamp(28px, 4vw, 52px) !important;
+  padding-bottom: 64px !important;
+}
+
+#appScreen main > .grid:first-child {
+  gap: 14px !important;
+  margin-bottom: 28px !important;
 }
 
 #appScreen main > .grid:first-child > div {
-  background: var(--surface) !important;
-  border: 1px solid var(--line) !important;
-  border-radius: var(--radius) !important;
+  background: #fff !important;
+  border: 1px solid rgba(0,0,0,.055) !important;
+  border-radius: 18px !important;
   box-shadow: none !important;
-  padding: 20px !important;
-  transition: transform .25s var(--ease), box-shadow .25s var(--ease);
+  padding: 21px 22px !important;
+  transition: transform .35s var(--ease), box-shadow .35s var(--ease);
 }
 
 #appScreen main > .grid:first-child > div:hover {
-  transform: translateY(-2px);
+  transform: translateY(-3px);
   box-shadow: var(--shadow);
 }
 
 #appScreen main > .grid:first-child > div > div:first-child {
   color: var(--muted) !important;
-  font-size: 10px !important;
-  letter-spacing: .11em !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: .015em !important;
+  text-transform: none !important;
 }
 
 #appScreen main > .grid:first-child > div > div:last-child {
-  font-family: Inter, sans-serif !important;
-  font-weight: 600 !important;
-  letter-spacing: -.06em;
+  color: var(--ink) !important;
+  font-family: inherit !important;
+  font-size: 32px !important;
+  font-weight: 650 !important;
+  letter-spacing: -.065em !important;
+}
+
+#appScreen main > .grid:last-child {
+  gap: 22px !important;
 }
 
 #appScreen main > .grid:last-child > div:first-child {
-  background: var(--surface) !important;
-  border: 1px solid var(--line) !important;
-  border-radius: var(--radius) !important;
-  box-shadow: var(--shadow);
+  background: #fff !important;
+  border: 1px solid rgba(0,0,0,.055) !important;
+  border-radius: 20px !important;
+  box-shadow: none !important;
+  padding: 24px !important;
 }
 
 #appScreen main > .grid:last-child > div:first-child h2 {
-  font-size: 19px !important;
-  font-weight: 600 !important;
+  font-family: inherit !important;
+  font-size: 21px !important;
+  font-weight: 650 !important;
+  letter-spacing: -.045em !important;
+}
+
+#appScreen main > .grid:last-child > div:first-child input,
+#appScreen main > .grid:last-child > div:first-child textarea,
+#appScreen main > .grid:last-child > div:first-child select {
+  min-height: 43px;
+  font-size: 13px !important;
+}
+
+#appScreen main > .grid:last-child > div:first-child textarea {
+  min-height: 88px;
 }
 
 #appScreen main > .grid:last-child > div:last-child > div:first-child {
-  background: var(--surface) !important;
-  border: 1px solid var(--line) !important;
-  border-radius: var(--radius) !important;
+  background: #fff !important;
+  border: 1px solid rgba(0,0,0,.055) !important;
+  border-radius: 16px !important;
   box-shadow: none !important;
+  padding: 12px !important;
+}
+
+#appScreen button.bg-ink {
+  background: #1d1d1f !important;
+  color: #fff !important;
+}
+
+#appScreen button.bg-sand {
+  background: #f5f5f7 !important;
+  color: #515154 !important;
+}
+
+#appScreen button.bg-sand:hover {
+  background: #e9e9ed !important;
+  color: #1d1d1f !important;
 }
 
 #appScreen button.bg-bronze,
 #appScreen button.bg-sage {
-  background: var(--ink) !important;
-  border-color: var(--ink) !important;
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
   color: #fff !important;
 }
 
 #appScreen button.bg-bronze:hover,
 #appScreen button.bg-sage:hover {
-  background: #343a42 !important;
+  background: var(--accent-hover) !important;
 }
 
-#appScreen button.bg-ink {
-  background: var(--ink) !important;
-  color: #fff !important;
-}
-
-#appScreen button.bg-sand {
-  background: var(--surface-soft) !important;
-  color: #58616c !important;
-}
-
-#appScreen button.bg-sand:hover {
-  background: #e8ebef !important;
-  color: var(--ink) !important;
-}
+#appScreen #taskList { gap: 12px !important; }
 
 #appScreen #taskList > div {
-  background: var(--surface) !important;
-  border: 1px solid var(--line) !important;
-  border-radius: var(--radius) !important;
-  box-shadow: 0 3px 14px rgba(20, 28, 38, .025) !important;
-  padding: 20px !important;
-  animation: item-in .38s var(--ease) both;
-  transition: transform .25s var(--ease), box-shadow .25s var(--ease), border-color .25s ease;
+  background: #fff !important;
+  border: 1px solid rgba(0,0,0,.065) !important;
+  border-radius: 17px !important;
+  box-shadow: none !important;
+  padding: 21px 22px !important;
+  animation: card-in .5s var(--ease) both;
+  transition: transform .3s var(--ease), box-shadow .3s var(--ease), border-color .3s ease;
 }
 
 #appScreen #taskList > div:hover {
   transform: translateY(-2px);
-  border-color: #d7dce2 !important;
-  box-shadow: var(--shadow) !important;
+  border-color: #d2d2d7 !important;
+  box-shadow: 0 10px 28px rgba(0,0,0,.055) !important;
 }
 
 #appScreen #taskList h3 {
+  font-family: inherit !important;
   font-size: 17px !important;
-  font-weight: 600 !important;
+  font-weight: 620 !important;
+  letter-spacing: -.035em !important;
 }
 
 #appScreen #taskList .border-t {
-  border-color: var(--line) !important;
+  border-color: #ededf0 !important;
 }
 
 #appScreen #taskList button {
-  border-radius: 9px !important;
+  border-radius: 999px !important;
+  padding: 8px 13px !important;
 }
 
-#appScreen #taskList .bg-red-50,
-#appScreen #taskList .bg-amber-50,
-#appScreen #taskList .bg-stone-100,
-#appScreen #taskList .bg-bronze\/15,
-#appScreen #taskList .bg-sage\/15 {
-  border-radius: 7px !important;
+#appScreen .rounded-2xl { border-radius: 18px !important; }
+#appScreen .rounded-xl { border-radius: 12px !important; }
+
+#authError {
+  border-radius: 12px !important;
 }
 
-#appScreen header button {
-  border-radius: 9px !important;
+::selection { background: rgba(0, 113, 227, .16); }
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(14px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
-
-#appScreen .rounded-2xl { border-radius: var(--radius) !important; }
-#appScreen .rounded-xl { border-radius: 11px !important; }
-
-::selection { background: rgba(154, 106, 53, .18); }
-
-@keyframes page-in {
-  from { opacity: 0; transform: translateY(9px); }
-  to { opacity: 1; transform: translateY(0); }
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
-
-@keyframes item-in {
-  from { opacity: 0; transform: translateY(8px); }
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 @media (max-width: 767px) {
   #authScreen > div { grid-template-columns: 1fr !important; }
-  #authScreen > div > div:first-child { gap: 24px; }
+  #authScreen > div > div:first-child { gap: 26px; }
   #appScreen header > div { align-items: center; }
-  #appScreen main > .grid:last-child { gap: 18px !important; }
-  #appScreen #taskList > div { padding: 16px !important; }
+  #appScreen main > .grid:last-child { gap: 16px !important; }
+  #appScreen #taskList > div { padding: 17px !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {
