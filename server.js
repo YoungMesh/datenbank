@@ -1,6 +1,6 @@
 // ============================================================================
 // BECKER SOLINGEN – BACKEND API (Node.js + Express + PostgreSQL)
-// Inklusive automatischem Datenbank-Setup beim ersten Start auf Render
+// Inklusive automatischem Datenbank-Setup, 24h-Archiv & E-Mail-Benachrichtigung
 // ============================================================================
 require('dotenv').config();
 const fs = require('fs');
@@ -25,6 +25,52 @@ const pool = new Pool({
 });
 
 const JWT_SECRET = process.env.JWT_SECRET || 'BeckerSolingenPortal2026!';
+
+// Hilfsfunktion: E-Mail-Benachrichtigung über Resend senden
+async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, beschreibung, prioritaet, faellig_am }) {
+  if (!process.env.RESEND_API_KEY || !to) return;
+
+  const frist = faellig_am ? new Date(faellig_am).toLocaleDateString('de-DE') : 'Keine Frist';
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        from: 'Becker Solingen Portal <onboarding@resend.dev>',
+        to: [to],
+        subject: `Neue Aufgabe: ${titel}`,
+        html: `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #1d1d1f; line-height: 1.5;">
+            <h2 style="margin-bottom: 8px;">Neue Aufgabe erhalten</h2>
+            <p>Hallo ${empfaengerName},</p>
+            <p><strong>${auftraggeberName}</strong> hat dir im Becker Solingen Aufgabenportal eine neue Aufgabe zugewiesen:</p>
+            <div style="background: #f5f5f7; border: 1px solid #e5e5ea; border-radius: 12px; padding: 16px; margin: 16px 0;">
+              <p style="margin: 0 0 6px;"><strong>Titel:</strong> ${titel}</p>
+              <p style="margin: 0 0 6px;"><strong>Priorität:</strong> ${prioritaet}</p>
+              <p style="margin: 0 0 6px;"><strong>Fällig bis:</strong> ${frist}</p>
+              ${beschreibung ? `<p style="margin: 8px 0 0;"><strong>Details:</strong> ${beschreibung}</p>` : ''}
+            </div>
+            <p>
+              <a href="https://datenbank-vuzp.onrender.com" style="display:inline-block;padding:10px 18px;background:#0071e3;color:#ffffff;text-decoration:none;border-radius:999px;font-weight:600;">
+                Zum Aufgabenportal
+              </a>
+            </p>
+          </div>
+        `
+      })
+    });
+
+    if (!res.ok) {
+      console.error('E-Mail konnte nicht gesendet werden:', await res.text());
+    }
+  } catch (err) {
+    console.error('E-Mail-Fehler:', err.message);
+  }
+}
 
 // Automatisches Initialisieren der Tabellen beim Serverstart, falls noch leer
 async function initDatabase() {
@@ -157,14 +203,21 @@ app.get('/api/abteilungen', async (req, res) => {
   res.json(result.rows);
 });
 
-// 5. AUFGABEN LADEN (Nutzt direkt unsere Datenbank-View v_aufgaben_uebersicht)
+// 5. AUFGABEN LADEN (Inkl. 24h-Ausblendung erledigter Aufgaben für Mitarbeiter)
 app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   try {
     let query = 'SELECT * FROM v_aufgaben_uebersicht';
     let params = [];
 
     if (req.user.rolle !== 'vorgesetzter') {
-      query += ' WHERE empfaenger_id = $1';
+      query += `
+        WHERE empfaenger_id = $1
+          AND (
+            status != 'erledigt'
+            OR erledigt_am IS NULL
+            OR erledigt_am >= NOW() - INTERVAL '24 hours'
+          )
+      `;
       params.push(req.user.id);
     }
     query += ' ORDER BY erteilt_am DESC';
@@ -177,7 +230,7 @@ app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   }
 });
 
-// 6. NEUE AUFGABE ERSTELLEN (Selbst festgelegt oder vom Vorgesetzten erteilt)
+// 6. NEUE AUFGABE ERSTELLEN (Inkl. automatischem E-Mail-Versand)
 app.post('/api/aufgaben', authMiddleware, async (req, res) => {
   const { titel, beschreibung, prioritaet, zugewiesen_an_id, faellig_am } = req.body;
 
@@ -193,6 +246,25 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
        RETURNING id`,
       [titel, beschreibung || null, prioritaet || 'mittel', zielMitarbeiterId, req.user.id, faellig_am || null]
     );
+
+    // E-Mail senden, wenn die Aufgabe an jemand anderen zugewiesen wurde
+    if (zielMitarbeiterId !== Number(req.user.id)) {
+      const empfaengerRes = await pool.query(
+        'SELECT vorname, email FROM mitarbeiter WHERE id = $1',
+        [zielMitarbeiterId]
+      );
+      if (empfaengerRes.rows.length > 0) {
+        await sendTaskEmail({
+          to: empfaengerRes.rows[0].email,
+          empfaengerName: empfaengerRes.rows[0].vorname,
+          auftraggeberName: req.user.name,
+          titel,
+          beschreibung,
+          prioritaet: prioritaet || 'mittel',
+          faellig_am
+        });
+      }
+    }
 
     const viewResult = await pool.query(
       'SELECT * FROM v_aufgaben_uebersicht WHERE id = $1',
