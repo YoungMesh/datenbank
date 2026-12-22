@@ -47,7 +47,7 @@
             Becker Solingen<br/><span class="italic text-[#D8A86B]">Aufgabenportal</span>
           </h1>
           <p class="text-sm text-[#CFC8BC] mt-3 leading-relaxed">
-            Zentrale Aufgabensteuerung für Produktion, Galvanik, Qualitätsmanagement &amp; Vertrieb – live verbunden mit PostgreSQL.
+            Zentrale Aufgabensteuerung für Produktion, Galvanik, Qualitätsmanagement &amp; Vertrieb.
           </p>
         </div>
 
@@ -134,9 +134,6 @@
       <div class="max-w-6xl mx-auto px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
         <div class="flex items-center gap-3">
           <span class="font-serif text-lg sm:text-xl font-semibold tracking-wide">BECKER SOLINGEN</span>
-          <span class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Version 0.1
-          </span>
         </div>
 
         <div class="flex items-center gap-3">
@@ -241,6 +238,7 @@
     let currentUser = null;
     let tasks = [];
     let currentFilter = 'alle';
+    let autoRefreshTimer = null;
 
     function getToken() {
       return sessionStorage.getItem('becker_jwt');
@@ -326,6 +324,10 @@
     }
 
     function logout() {
+      if (autoRefreshTimer) {
+        clearInterval(autoRefreshTimer);
+        autoRefreshTimer = null;
+      }
       sessionStorage.removeItem('becker_jwt');
       sessionStorage.removeItem('becker_user');
       currentUser = null;
@@ -359,6 +361,13 @@
       }
 
       await loadTasks();
+
+      if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+      autoRefreshTimer = setInterval(() => {
+        if (currentUser && document.visibilityState === 'visible') {
+          loadTasks();
+        }
+      }, 5000);
     }
 
     async function loadTasks() {
@@ -399,14 +408,13 @@
     }
 
     async function deleteTask(id) {
-    try {
-    await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
-    await loadTasks();
-  } catch (err) {
-    alert(err.message);
-  }
-}
-    
+      try {
+        await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
+        await loadTasks();
+      } catch (err) {
+        alert(err.message);
+      }
+    }
 
     function setFilter(f) {
       currentFilter = f;
@@ -429,12 +437,20 @@
     }
 
     function renderTasks() {
-      document.getElementById('kpiTotal').textContent = tasks.length;
-      document.getElementById('kpiOpen').textContent = tasks.filter(t => t.status !== 'erledigt').length;
-      document.getElementById('kpiAssigned').textContent = tasks.filter(t => t.herkunft_typ === 'vom_vorgesetzten').length;
-      document.getElementById('kpiDone').textContent = tasks.filter(t => t.status === 'erledigt').length;
+      const visibleTasks = tasks.filter(t => {
+        if (currentUser.rolle !== 'vorgesetzter' && t.status === 'erledigt' && t.erledigt_am) {
+          const erledigtVorMs = Date.now() - new Date(t.erledigt_am).getTime();
+          if (erledigtVorMs > 24 * 60 * 60 * 1000) return false;
+        }
+        return true;
+      });
 
-      const filtered = tasks.filter(t => {
+      document.getElementById('kpiTotal').textContent = visibleTasks.length;
+      document.getElementById('kpiOpen').textContent = visibleTasks.filter(t => t.status !== 'erledigt').length;
+      document.getElementById('kpiAssigned').textContent = visibleTasks.filter(t => t.herkunft_typ === 'vom_vorgesetzten').length;
+      document.getElementById('kpiDone').textContent = visibleTasks.filter(t => t.status === 'erledigt').length;
+
+      const filtered = visibleTasks.filter(t => {
         if (currentFilter === 'offen') return t.status !== 'erledigt';
         if (currentFilter === 'erledigt') return t.status === 'erledigt';
         if (currentFilter === 'vorgesetzter') return t.herkunft_typ === 'vom_vorgesetzten';
