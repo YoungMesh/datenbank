@@ -253,6 +253,7 @@
     let tasks = [];
     let currentFilter = 'alle';
     let autoRefreshTimer = null;
+    let allMitarbeiter = [];
 
     function getToken() {
       return sessionStorage.getItem('becker_jwt');
@@ -345,6 +346,7 @@
       sessionStorage.removeItem('becker_jwt');
       sessionStorage.removeItem('becker_user');
       currentUser = null;
+      allMitarbeiter = [];
       document.getElementById('appScreen').classList.add('hidden');
       document.getElementById('authScreen').classList.remove('hidden');
     }
@@ -363,6 +365,7 @@
         assigneeWrap.classList.remove('hidden');
         document.getElementById('taskFormHint').textContent = 'Aufgabe für sich selbst oder Mitarbeiter erteilen';
         const mitarbeiter = await apiFetch('/api/mitarbeiter');
+        allMitarbeiter = mitarbeiter;
         const select = document.getElementById('taskAssignee');
         select.innerHTML = mitarbeiter.map(m =>
           `<option value="${m.id}" ${m.id === user.id ? 'selected' : ''}>
@@ -371,6 +374,7 @@
         ).join('');
       } else {
         assigneeWrap.classList.add('hidden');
+        allMitarbeiter = [];
         document.getElementById('taskFormHint').textContent = 'Eigene Aufgabe festlegen';
       }
 
@@ -428,6 +432,18 @@
         body: JSON.stringify({ status: nextStatus })
       });
       await loadTasks();
+    }
+
+    async function reassignTask(id, newAssigneeId) {
+      try {
+        await apiFetch(`/api/aufgaben/${id}/zuweisen`, {
+          method: 'PATCH',
+          body: JSON.stringify({ zugewiesen_an_id: Number(newAssigneeId) })
+        });
+        await loadTasks();
+      } catch (err) {
+        alert(err.message);
+      }
     }
 
     async function deleteTask(id) {
@@ -533,7 +549,12 @@
               </div>
               <div>
                 <span class="text-subtle">Zugewiesen an:</span>
-                <strong class="text-ink">${t.empfaenger_name}</strong>
+                ${currentUser.rolle === 'vorgesetzter' && allMitarbeiter.length > 0
+                  ? `<select onchange="reassignTask(${t.id}, this.value)" class="ml-1 px-2 py-0.5 text-xs font-semibold border border-sandBorder rounded-lg bg-white text-ink cursor-pointer">
+                       ${allMitarbeiter.map(m => `<option value="${m.id}" ${Number(m.id) === Number(t.empfaenger_id) ? 'selected' : ''}>${m.vorname} ${m.nachname}</option>`).join('')}
+                     </select>`
+                  : `<strong class="text-ink">${t.empfaenger_name}</strong>`
+                }
               </div>
               <div>
                 <span class="text-subtle">Erteilt am:</span>
