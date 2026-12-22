@@ -1,6 +1,6 @@
 // ============================================================================
 // BECKER SOLINGEN – BACKEND API (Node.js + Express + PostgreSQL)
-// Inkl. automatischem DB-Setup, 24h-Archiv, E-Mail-Versand & nachträgl. Zuweisung
+// Inkl. DB-Setup, 24h-Archiv, E-Mail-Versand & Mehrfach-Zuweisung
 // ============================================================================
 require('dotenv').config();
 const fs = require('fs');
@@ -187,19 +187,29 @@ app.post('/api/register', async (req, res) => {
 
 // 4. ALLE AKTIVEN MITARBEITER & ABTEILUNGEN LADEN
 app.get('/api/mitarbeiter', authMiddleware, async (req, res) => {
-  const result = await pool.query(
-    `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle, a.name AS abteilung
-     FROM mitarbeiter m
-     LEFT JOIN abteilungen a ON m.abteilung_id = a.id
-     WHERE m.aktiv = TRUE
-     ORDER BY m.nachname ASC`
-  );
-  res.json(result.rows);
+  try {
+    const result = await pool.query(
+      `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle, a.name AS abteilung
+       FROM mitarbeiter m
+       LEFT JOIN abteilungen a ON m.abteilung_id = a.id
+       WHERE m.aktiv = TRUE
+       ORDER BY m.nachname ASC`
+    );
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Mitarbeiter konnten nicht geladen werden' });
+  }
 });
 
 app.get('/api/abteilungen', async (req, res) => {
-  const result = await pool.query('SELECT id, name, kuerzel FROM abteilungen ORDER BY name ASC');
-  res.json(result.rows);
+  try {
+    const result = await pool.query('SELECT id, name, kuerzel FROM abteilungen ORDER BY name ASC');
+    res.json(result.rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Abteilungen konnten nicht geladen werden' });
+  }
 });
 
 // 5. AUFGABEN LADEN (Inkl. 24h-Ausblendung erledigter Aufgaben für Mitarbeiter)
@@ -229,49 +239,76 @@ app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   }
 });
 
-// 6. NEUE AUFGABE ERSTELLEN (Inkl. automatischem E-Mail-Versand)
+// 6. NEUE AUFGABE ERSTELLEN (Unterstützt 1 oder mehrere Mitarbeiter gleichzeitig)
 app.post('/api/aufgaben', authMiddleware, async (req, res) => {
-  const { titel, beschreibung, prioritaet, zugewiesen_an_id, faellig_am } = req.body;
+  const { titel, beschreibung, prioritaet, zugewiesen_an_id, zugewiesen_an_ids, faellig_am } = req.body;
 
-  const zielMitarbeiterId =
-    req.user.rolle === 'vorgesetzter' && zugewiesen_an_id
-      ? Number(zugewiesen_an_id)
-      : req.user.id;
+  if (!titel || !titel.trim()) {
+    return res.status(400).json({ error: 'Bitte einen Aufgabentitel eingeben' });
+  }
 
+  let zielIds = [Number(req.user.id)];
+  if (req.user.rolle === 'vorgesetzter') {
+    const rawList = Array.isArray(zugewiesen_an_ids) && zugewiesen_an_ids.length > 0
+      ? zugewiesen_an_ids
+      : (zugewiesen_an_id ? [zugewiesen_an_id] : [req.user.id]);
+    zielIds = [...new Set(rawList.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  }
+
+  if (zielIds.length === 0) {
+    return res.status(400).json({ error: 'Bitte mindestens einen Mitarbeiter auswählen' });
+  }
+
+  const client = await pool.connect();
   try {
-    const insert = await pool.query(
-      `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am)
-       VALUES ($1, $2, $3, $4, $5, $6)
-       RETURNING id`,
-      [titel, beschreibung || null, prioritaet || 'mittel', zielMitarbeiterId, req.user.id, faellig_am || null]
-    );
+    await client.query('BEGIN');
+    const createdIds = [];
 
-    if (zielMitarbeiterId !== Number(req.user.id)) {
-      const empfaengerRes = await pool.query(
-        'SELECT vorname, email FROM mitarbeiter WHERE id = $1',
-        [zielMitarbeiterId]
+    for (const empId of zielIds) {
+      const insert = await client.query(
+        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id`,
+        [titel.trim(), beschreibung || null, prioritaet || 'mittel', empId, req.user.id, faellig_am || null]
       );
-      if (empfaengerRes.rows.length > 0) {
-        await sendTaskEmail({
-          to: empfaengerRes.rows[0].email,
-          empfaengerName: empfaengerRes.rows[0].vorname,
-          auftraggeberName: req.user.name,
-          titel,
-          beschreibung,
-          prioritaet: prioritaet || 'mittel',
-          faellig_am
-        });
-      }
+      createdIds.push(insert.rows[0].id);
+    }
+
+    await client.query('COMMIT');
+
+    // E-Mails parallel an alle zugewiesenen Mitarbeiter (außer sich selbst) senden
+    const emailTargetIds = zielIds.filter(id => id !== Number(req.user.id));
+    if (emailTargetIds.length > 0) {
+      const empfaengerRes = await pool.query(
+        'SELECT id, vorname, email FROM mitarbeiter WHERE id = ANY($1::int[])',
+        [emailTargetIds]
+      );
+      await Promise.allSettled(
+        empfaengerRes.rows.map(emp =>
+          sendTaskEmail({
+            to: emp.email,
+            empfaengerName: emp.vorname,
+            auftraggeberName: req.user.name,
+            titel: titel.trim(),
+            beschreibung,
+            prioritaet: prioritaet || 'mittel',
+            faellig_am
+          })
+        )
+      );
     }
 
     const viewResult = await pool.query(
-      'SELECT * FROM v_aufgaben_uebersicht WHERE id = $1',
-      [insert.rows[0].id]
+      'SELECT * FROM v_aufgaben_uebersicht WHERE id = ANY($1::int[]) ORDER BY id ASC',
+      [createdIds]
     );
-    res.status(201).json(viewResult.rows[0]);
+    res.status(201).json(viewResult.rows);
   } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
     console.error(err);
     res.status(500).json({ error: 'Aufgabe konnte nicht gespeichert werden' });
+  } finally {
+    client.release();
   }
 });
 
@@ -301,52 +338,104 @@ app.patch('/api/aufgaben/:id/status', authMiddleware, async (req, res) => {
   }
 });
 
-// 7b. AUFGABE NACHTRÄGLICH NEU ZUWEISEN (nur für Vorgesetzte)
+// 7b. AUFGABE NACHTRÄGLICH NEU ZUWEISEN / AN MEHRERE WEITERGEBEN (nur Vorgesetzte)
 app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
   if (req.user.rolle !== 'vorgesetzter') {
     return res.status(403).json({ error: 'Nur Vorgesetzte dürfen Aufgaben neu zuweisen' });
   }
 
   const aufgabeId = Number(req.params.id);
-  const zielMitarbeiterId = Number(req.body.zugewiesen_an_id);
+  const rawList = Array.isArray(req.body.zugewiesen_an_ids)
+    ? req.body.zugewiesen_an_ids
+    : (req.body.zugewiesen_an_id ? [req.body.zugewiesen_an_id] : []);
+  const zielIds = [...new Set(rawList.map(Number).filter(n => Number.isInteger(n) && n > 0))];
 
+  if (zielIds.length === 0) {
+    return res.status(400).json({ error: 'Bitte mindestens einen Mitarbeiter auswählen' });
+  }
+
+  const client = await pool.connect();
   try {
-    const result = await pool.query(
-      `UPDATE aufgaben
-       SET zugewiesen_an_id = $1
-       WHERE id = $2
-       RETURNING id, titel, beschreibung, prioritaet, faellig_am`,
-      [zielMitarbeiterId, aufgabeId]
+    await client.query('BEGIN');
+
+    const existingRes = await client.query(
+      `SELECT id, titel, beschreibung, prioritaet, faellig_am, zugewiesen_an_id
+       FROM aufgaben
+       WHERE id = $1`,
+      [aufgabeId]
     );
 
-    if (result.rowCount === 0) {
+    if (existingRes.rowCount === 0) {
+      await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Aufgabe nicht gefunden' });
     }
 
-    if (zielMitarbeiterId !== Number(req.user.id)) {
-      const empfaengerRes = await pool.query(
-        'SELECT vorname, email FROM mitarbeiter WHERE id = $1',
-        [zielMitarbeiterId]
+    const aufgabe = existingRes.rows[0];
+    const currentAssigneeId = Number(aufgabe.zugewiesen_an_id);
+    const notifyIds = [];
+    const affectedIds = [aufgabeId];
+    let extraIds;
+
+    if (zielIds.includes(currentAssigneeId)) {
+      // Bisheriger Empfänger bleibt -> Kopien nur für zusätzlich gewählte Personen erstellen
+      extraIds = zielIds.filter(id => id !== currentAssigneeId);
+    } else {
+      // Bisheriger Empfänger abgewählt -> bestehende Aufgabe übertragen, Rest als Kopien
+      const newMainId = zielIds[0];
+      extraIds = zielIds.slice(1);
+      await client.query(
+        'UPDATE aufgaben SET zugewiesen_an_id = $1 WHERE id = $2',
+        [newMainId, aufgabeId]
       );
-      if (empfaengerRes.rows.length > 0) {
-        const aufgabe = result.rows[0];
-        await sendTaskEmail({
-          to: empfaengerRes.rows[0].email,
-          empfaengerName: empfaengerRes.rows[0].vorname,
-          auftraggeberName: req.user.name,
-          titel: aufgabe.titel,
-          beschreibung: aufgabe.beschreibung,
-          prioritaet: aufgabe.prioritaet,
-          faellig_am: aufgabe.faellig_am
-        });
-      }
+      notifyIds.push(newMainId);
     }
 
-    const updated = await pool.query('SELECT * FROM v_aufgaben_uebersicht WHERE id = $1', [aufgabeId]);
-    res.json(updated.rows[0]);
+    for (const empId of extraIds) {
+      const insert = await client.query(
+        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id`,
+        [aufgabe.titel, aufgabe.beschreibung, aufgabe.prioritaet, empId, req.user.id, aufgabe.faellig_am]
+      );
+      affectedIds.push(insert.rows[0].id);
+      notifyIds.push(empId);
+    }
+
+    await client.query('COMMIT');
+
+    // E-Mails parallel nur an neu hinzugefügte Empfänger (außer sich selbst)
+    const emailTargetIds = [...new Set(notifyIds)].filter(id => id !== Number(req.user.id));
+    if (emailTargetIds.length > 0) {
+      const empfaengerRes = await pool.query(
+        'SELECT id, vorname, email FROM mitarbeiter WHERE id = ANY($1::int[])',
+        [emailTargetIds]
+      );
+      await Promise.allSettled(
+        empfaengerRes.rows.map(emp =>
+          sendTaskEmail({
+            to: emp.email,
+            empfaengerName: emp.vorname,
+            auftraggeberName: req.user.name,
+            titel: aufgabe.titel,
+            beschreibung: aufgabe.beschreibung,
+            prioritaet: aufgabe.prioritaet,
+            faellig_am: aufgabe.faellig_am
+          })
+        )
+      );
+    }
+
+    const updated = await pool.query(
+      'SELECT * FROM v_aufgaben_uebersicht WHERE id = ANY($1::int[]) ORDER BY id ASC',
+      [affectedIds]
+    );
+    res.json(updated.rows);
   } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
     console.error(err);
     res.status(500).json({ error: 'Zuweisung konnte nicht geändert werden' });
+  } finally {
+    client.release();
   }
 });
 
