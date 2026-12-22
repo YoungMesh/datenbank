@@ -30,6 +30,149 @@
       }
     };
   </script>
+  <!-- Styles für Häkchen-Auswahl & Zuweisungs-Popover (überschreibt custom.css sauber) -->
+  <style>
+    #appScreen input[type="checkbox"].assignee-check {
+      appearance: auto !important;
+      -webkit-appearance: checkbox !important;
+      min-height: 16px !important;
+      height: 16px !important;
+      width: 16px !important;
+      padding: 0 !important;
+      margin: 0 !important;
+      border: none !important;
+      border-radius: 4px !important;
+      box-shadow: none !important;
+      background: transparent !important;
+      accent-color: #0071e3;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    #appScreen .assignee-box {
+      border: 1px solid #d2d2d7;
+      border-radius: 12px;
+      background: #fff;
+      padding: 6px;
+      max-height: 185px;
+      overflow-y: auto;
+    }
+
+    #appScreen .assignee-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px !important;
+      font-weight: 500 !important;
+      color: #1d1d1f !important;
+      transition: background .15s ease;
+    }
+
+    #appScreen .assignee-item:hover {
+      background: #f5f5f7;
+    }
+
+    #appScreen .assignee-role {
+      color: #6e6e73;
+      font-size: 11px;
+      font-weight: 400;
+      margin-left: auto;
+      white-space: nowrap;
+    }
+
+    #appScreen .assignee-action-link {
+      background: none !important;
+      border: none !important;
+      padding: 0 !important;
+      font-size: 11px !important;
+      font-weight: 600 !important;
+      color: #0071e3 !important;
+      border-radius: 0 !important;
+    }
+
+    #appScreen .assignee-action-link:hover {
+      text-decoration: underline;
+    }
+
+    #appScreen .assignee-popover-wrap {
+      position: relative;
+      display: inline-block;
+    }
+
+    #appScreen .assignee-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px !important;
+      margin-left: 4px;
+      border-radius: 8px !important;
+      background: #f5f5f7 !important;
+      border: 1px solid #e5e5ea !important;
+      color: #1d1d1f !important;
+      font-size: 12px !important;
+      font-weight: 600 !important;
+      line-height: 1.3;
+    }
+
+    #appScreen .assignee-trigger:hover {
+      border-color: #0071e3 !important;
+      color: #0071e3 !important;
+    }
+
+    #appScreen .assignee-popover {
+      position: absolute;
+      left: 0;
+      top: calc(100% + 6px);
+      z-index: 60;
+      width: 270px;
+      background: #fff;
+      border: 1px solid #d2d2d7;
+      border-radius: 14px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, .14);
+      padding: 10px;
+    }
+
+    #appScreen #taskList > div.card-popover-open {
+      position: relative;
+      z-index: 40;
+      opacity: 1 !important;
+    }
+
+    #appScreen .assignee-popover button.popover-save {
+      padding: 6px 13px !important;
+      border-radius: 999px !important;
+      background: #0071e3 !important;
+      color: #fff !important;
+      font-size: 12px !important;
+      font-weight: 600 !important;
+      border: none !important;
+    }
+
+    #appScreen .assignee-popover button.popover-save:hover {
+      background: #0077ed !important;
+    }
+
+    #appScreen .assignee-popover button.popover-cancel {
+      padding: 6px 12px !important;
+      border-radius: 999px !important;
+      background: #f5f5f7 !important;
+      color: #424245 !important;
+      font-size: 12px !important;
+      font-weight: 500 !important;
+      border: 1px solid #e5e5ea !important;
+    }
+
+    @media (max-width: 640px) {
+      #appScreen .assignee-popover {
+        left: auto;
+        right: 0;
+        width: 245px;
+      }
+    }
+  </style>
 </head>
 <body class="min-h-screen antialiased">
 
@@ -200,10 +343,18 @@
               </div>
             </div>
 
-            <!-- Nur für Vorgesetzte sichtbar -->
+            <!-- Nur für Vorgesetzte sichtbar: Mehrfach-Auswahl mit Häkchen -->
             <div id="assigneeWrapper" class="hidden">
-              <label class="block text-xs font-semibold text-bronze mb-1">Zuweisen an Mitarbeiter/in</label>
-              <select id="taskAssignee" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-bronze/40 text-sm font-medium"></select>
+              <div class="flex items-center justify-between mb-1.5">
+                <label class="text-xs font-semibold text-muted">
+                  Zuweisen an <span id="assigneeCount" class="font-normal text-[#6e6e73]">(1 ausgewählt)</span>
+                </label>
+                <div class="flex items-center gap-2.5">
+                  <button type="button" onclick="setAllCreateAssignees(true)" class="assignee-action-link">Alle</button>
+                  <button type="button" onclick="setAllCreateAssignees(false)" class="assignee-action-link">Nur ich</button>
+                </div>
+              </div>
+              <div id="taskAssigneeList" class="assignee-box"></div>
             </div>
 
             <div class="grid grid-cols-2 gap-3">
@@ -254,6 +405,7 @@
     let currentFilter = 'alle';
     let autoRefreshTimer = null;
     let allMitarbeiter = [];
+    let openPopoverTaskId = null;
 
     function getToken() {
       return sessionStorage.getItem('becker_jwt');
@@ -347,8 +499,41 @@
       sessionStorage.removeItem('becker_user');
       currentUser = null;
       allMitarbeiter = [];
+      openPopoverTaskId = null;
       document.getElementById('appScreen').classList.add('hidden');
       document.getElementById('authScreen').classList.remove('hidden');
+    }
+
+    function renderCreateAssignees() {
+      const container = document.getElementById('taskAssigneeList');
+      container.innerHTML = allMitarbeiter.map(m => `
+        <label class="assignee-item">
+          <input type="checkbox" class="assignee-check" value="${m.id}"
+            ${Number(m.id) === Number(currentUser.id) ? 'checked' : ''}
+            onchange="updateCreateAssigneeCount()" />
+          <span>${m.vorname} ${m.nachname}</span>
+          <span class="assignee-role">${m.rolle === 'vorgesetzter' ? 'Vorges.' : 'MA'}</span>
+        </label>
+      `).join('');
+      updateCreateAssigneeCount();
+    }
+
+    function updateCreateAssigneeCount() {
+      const count = document.querySelectorAll('#taskAssigneeList input.assignee-check:checked').length;
+      const el = document.getElementById('assigneeCount');
+      if (el) el.textContent = `(${count} ausgewählt)`;
+    }
+
+    function setAllCreateAssignees(selectAll) {
+      document.querySelectorAll('#taskAssigneeList input.assignee-check').forEach(cb => {
+        cb.checked = selectAll ? true : Number(cb.value) === Number(currentUser.id);
+      });
+      updateCreateAssigneeCount();
+    }
+
+    async function refreshMitarbeiter() {
+      if (!currentUser || currentUser.rolle !== 'vorgesetzter') return;
+      allMitarbeiter = await apiFetch('/api/mitarbeiter');
     }
 
     async function enterPortal(user) {
@@ -363,15 +548,9 @@
       const assigneeWrap = document.getElementById('assigneeWrapper');
       if (user.rolle === 'vorgesetzter') {
         assigneeWrap.classList.remove('hidden');
-        document.getElementById('taskFormHint').textContent = 'Aufgabe für sich selbst oder Mitarbeiter erteilen';
-        const mitarbeiter = await apiFetch('/api/mitarbeiter');
-        allMitarbeiter = mitarbeiter;
-        const select = document.getElementById('taskAssignee');
-        select.innerHTML = mitarbeiter.map(m =>
-          `<option value="${m.id}" ${m.id === user.id ? 'selected' : ''}>
-            ${m.vorname} ${m.nachname} (${m.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})
-          </option>`
-        ).join('');
+        document.getElementById('taskFormHint').textContent = 'Für sich selbst oder mehrere Mitarbeiter erstellen';
+        await refreshMitarbeiter();
+        renderCreateAssignees();
       } else {
         assigneeWrap.classList.add('hidden');
         allMitarbeiter = [];
@@ -382,7 +561,7 @@
 
       if (autoRefreshTimer) clearInterval(autoRefreshTimer);
       autoRefreshTimer = setInterval(() => {
-        if (currentUser && document.visibilityState === 'visible') {
+        if (currentUser && document.visibilityState === 'visible' && openPopoverTaskId === null) {
           loadTasks();
         }
       }, 5000);
@@ -404,14 +583,21 @@
       const descEl = document.getElementById('taskDesc');
       const cleanDesc = descEl.innerText.trim() ? descEl.innerHTML : '';
 
+      const selectedIds = currentUser.rolle === 'vorgesetzter'
+        ? Array.from(document.querySelectorAll('#taskAssigneeList input.assignee-check:checked')).map(el => Number(el.value))
+        : [currentUser.id];
+
+      if (selectedIds.length === 0) {
+        alert('Bitte mindestens einen Mitarbeiter auswählen.');
+        return;
+      }
+
       const payload = {
         titel: document.getElementById('taskTitle').value,
         beschreibung: cleanDesc,
         prioritaet: document.getElementById('taskPriority').value,
         faellig_am: document.getElementById('taskDue').value || null,
-        zugewiesen_an_id: currentUser.rolle === 'vorgesetzter'
-          ? document.getElementById('taskAssignee').value
-          : currentUser.id
+        zugewiesen_an_ids: selectedIds
       };
 
       await apiFetch('/api/aufgaben', {
@@ -422,10 +608,14 @@
       document.getElementById('taskTitle').value = '';
       descEl.innerHTML = '';
       document.getElementById('taskDue').value = '';
+      if (currentUser.rolle === 'vorgesetzter') {
+        setAllCreateAssignees(false);
+      }
       await loadTasks();
     }
 
     async function toggleTaskStatus(id, currentStatus) {
+      openPopoverTaskId = null;
       const nextStatus = currentStatus === 'erledigt' ? 'offen' : 'erledigt';
       await apiFetch(`/api/aufgaben/${id}/status`, {
         method: 'PATCH',
@@ -434,12 +624,40 @@
       await loadTasks();
     }
 
-    async function reassignTask(id, newAssigneeId) {
+    async function toggleAssigneePopover(taskId, event) {
+      event.stopPropagation();
+      if (openPopoverTaskId === taskId) {
+        openPopoverTaskId = null;
+        renderTasks();
+        return;
+      }
+      openPopoverTaskId = taskId;
+      renderTasks();
+    }
+
+    function closeAssigneePopover(event) {
+      if (event) event.stopPropagation();
+      openPopoverTaskId = null;
+      renderTasks();
+    }
+
+    async function saveReassign(taskId, event) {
+      event.stopPropagation();
+      const selectedIds = Array.from(
+        document.querySelectorAll(`#popover-${taskId} input.assignee-check:checked`)
+      ).map(el => Number(el.value));
+
+      if (selectedIds.length === 0) {
+        alert('Bitte mindestens einen Mitarbeiter auswählen.');
+        return;
+      }
+
       try {
-        await apiFetch(`/api/aufgaben/${id}/zuweisen`, {
+        await apiFetch(`/api/aufgaben/${taskId}/zuweisen`, {
           method: 'PATCH',
-          body: JSON.stringify({ zugewiesen_an_id: Number(newAssigneeId) })
+          body: JSON.stringify({ zugewiesen_an_ids: selectedIds })
         });
+        openPopoverTaskId = null;
         await loadTasks();
       } catch (err) {
         alert(err.message);
@@ -447,6 +665,7 @@
     }
 
     async function deleteTask(id) {
+      openPopoverTaskId = null;
       try {
         await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
         await loadTasks();
@@ -457,6 +676,7 @@
 
     function setFilter(f) {
       currentFilter = f;
+      openPopoverTaskId = null;
       ['alle', 'offen', 'vorgesetzter', 'selbst', 'erledigt'].forEach(key => {
         const btn = document.getElementById('f-' + key);
         btn.className = key === f
@@ -476,6 +696,8 @@
     }
 
     function renderTasks() {
+      if (!currentUser) return;
+
       const visibleTasks = tasks.filter(t => {
         if (currentUser.rolle !== 'vorgesetzter' && t.status === 'erledigt' && t.erledigt_am) {
           const erledigtVorMs = Date.now() - new Date(t.erledigt_am).getTime();
@@ -507,6 +729,7 @@
         const isDone = t.status === 'erledigt';
         const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
         const canDelete = currentUser.rolle === 'vorgesetzter' || !isBossTask;
+        const isPopoverOpen = openPopoverTaskId === t.id;
 
         const originBadge = isBossTask
           ? `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-bronze/15 text-bronze border border-bronze/30">Vom Vorgesetzten erteilt</span>`
@@ -518,8 +741,39 @@
           niedrig: 'bg-stone-100 text-stone-600 border-stone-200'
         };
 
+        const assigneeBlock = currentUser.rolle === 'vorgesetzter' && allMitarbeiter.length > 0
+          ? `
+            <span class="assignee-popover-wrap">
+              <button type="button" onclick="toggleAssigneePopover(${t.id}, event)" class="assignee-trigger">
+                ${t.empfaenger_name} <span style="font-size:10px;opacity:.65;">▾</span>
+              </button>
+              ${isPopoverOpen ? `
+                <div id="popover-${t.id}" class="assignee-popover" onclick="event.stopPropagation()">
+                  <div style="font-size:11px;font-weight:600;color:#6e6e73;margin:0 4px 6px;">
+                    Übertragen oder zusätzlich senden:
+                  </div>
+                  <div style="max-height:170px;overflow-y:auto;">
+                    ${allMitarbeiter.map(m => `
+                      <label class="assignee-item">
+                        <input type="checkbox" class="assignee-check" value="${m.id}"
+                          ${Number(m.id) === Number(t.empfaenger_id) ? 'checked' : ''} />
+                        <span>${m.vorname} ${m.nachname}</span>
+                        <span class="assignee-role">${m.rolle === 'vorgesetzter' ? 'Vorges.' : 'MA'}</span>
+                      </label>
+                    `).join('')}
+                  </div>
+                  <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #ededf0;">
+                    <button type="button" onclick="closeAssigneePopover(event)" class="popover-cancel">Abbrechen</button>
+                    <button type="button" onclick="saveReassign(${t.id}, event)" class="popover-save">Speichern</button>
+                  </div>
+                </div>
+              ` : ''}
+            </span>
+          `
+          : `<strong class="text-ink">${t.empfaenger_name}</strong>`;
+
         return `
-          <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''}">
+          <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${isPopoverOpen ? 'card-popover-open' : ''}">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="space-y-1.5">
                 <div class="flex flex-wrap items-center gap-2">
@@ -549,12 +803,7 @@
               </div>
               <div>
                 <span class="text-subtle">Zugewiesen an:</span>
-                ${currentUser.rolle === 'vorgesetzter' && allMitarbeiter.length > 0
-                  ? `<select onchange="reassignTask(${t.id}, this.value)" class="ml-1 px-2 py-0.5 text-xs font-semibold border border-sandBorder rounded-lg bg-white text-ink cursor-pointer">
-                       ${allMitarbeiter.map(m => `<option value="${m.id}" ${Number(m.id) === Number(t.empfaenger_id) ? 'selected' : ''}>${m.vorname} ${m.nachname}</option>`).join('')}
-                     </select>`
-                  : `<strong class="text-ink">${t.empfaenger_name}</strong>`
-                }
+                ${assigneeBlock}
               </div>
               <div>
                 <span class="text-subtle">Erteilt am:</span>
@@ -571,6 +820,14 @@
         `;
       }).join('');
     }
+
+    // Popover schließen, sobald außerhalb geklickt wird
+    document.addEventListener('click', (e) => {
+      if (openPopoverTaskId !== null && !e.target.closest('.assignee-popover-wrap')) {
+        openPopoverTaskId = null;
+        renderTasks();
+      }
+    });
 
     // Start: Abteilungen für Registrierung laden & gespeicherte Sitzung prüfen
     (async function init() {
