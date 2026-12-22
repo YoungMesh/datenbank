@@ -1,3 +1,5 @@
+/* Becker Solingen – Apple-inspirierter, minimalistischer UI-Look
+   Systemschrift (SF Pro auf Apple-Geräten), ruhige Flächen und dezente Motion. */
 
 :root {
   --page: #f5f5f7;
@@ -365,6 +367,67 @@ label {
 }
 
 ::selection { background: rgba(0, 113, 227, .16); }
+
+/* === Rich-Text-Editor (Gmail-Stil) === */
+.rich-editor {
+  border: 1px solid #d2d2d7 !important;
+  border-radius: 12px !important;
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+
+.rich-editor:focus-within {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, .13) !important;
+}
+
+.rich-btn {
+  padding: 4px 9px !important;
+  min-height: 28px;
+  border-radius: 7px !important;
+  background: transparent !important;
+  border: none !important;
+  color: #1d1d1f !important;
+  font-size: 13px !important;
+  line-height: 1;
+}
+
+.rich-btn:hover {
+  background: rgba(0, 0, 0, .07) !important;
+}
+
+.rich-input {
+  min-height: 110px;
+  max-height: 280px;
+  overflow-y: auto;
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+.rich-input:empty::before {
+  content: attr(data-placeholder);
+  color: #a1a1a6;
+  pointer-events: none;
+}
+
+.rich-input ul,
+.task-desc-content ul {
+  list-style-type: disc;
+  padding-left: 20px;
+  margin: 6px 0;
+}
+
+.rich-input ol,
+.task-desc-content ol {
+  list-style-type: decimal;
+  padding-left: 20px;
+  margin: 6px 0;
+}
+
+.task-desc-content b,
+.task-desc-content strong {
+  color: var(--ink);
+  font-weight: 650;
+}
 
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(14px) scale(.99); }
