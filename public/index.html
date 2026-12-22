@@ -397,16 +397,7 @@
       });
       await loadTasks();
     }
-
-    async function deleteTask(id) {
-      if (!confirm('Diese selbst festgelegte Aufgabe wirklich löschen?')) return;
-      try {
-        await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
-        await loadTasks();
-      } catch (err) {
-        alert(err.message);
-      }
-    }
+    
 
     function setFilter(f) {
       currentFilter = f;
