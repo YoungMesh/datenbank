@@ -6,9 +6,6 @@
   <meta name="theme-color" content="#f5f5f7" />
   <title>Becker Solingen – Aufgabenportal</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  
   <link rel="stylesheet" href="custom.css" />
   <script>
     tailwind.config = {
@@ -27,15 +24,12 @@
           },
           fontFamily: {
             serif: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['Inter', 'system-ui', 'sans-serif']
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'system-ui', 'sans-serif']
           }
         }
       }
     };
   </script>
-  <style>
-    body { background-color: #f7f8fa; color: #17191c; font-family: 'Inter', sans-serif; }
-  </style>
 </head>
 <body class="min-h-screen antialiased">
 
@@ -43,7 +37,7 @@
   <div id="authScreen" class="min-h-screen flex items-center justify-center p-4 sm:p-8">
     <div class="w-full max-w-4xl grid md:grid-cols-5 bg-white border border-sandBorder rounded-2xl shadow-xl overflow-hidden">
 
-      <!-- Linke Marken- & Schnell-Login-Spalte -->
+      <!-- Linke Marken-Spalte -->
       <div class="md:col-span-2 bg-ink text-cream p-7 sm:p-8 flex flex-col justify-between">
         <div>
           <span class="inline-block text-[11px] font-semibold tracking-widest uppercase px-3 py-1 rounded-full bg-bronze/25 text-[#E4B87E] border border-bronze/40">
@@ -58,31 +52,9 @@
         </div>
 
         <div class="mt-8 pt-6 border-t border-white/10">
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-[#A79C8B] mb-3">
-            1-Klick Test-Login (Passwort: Becker2026!)
+          <p class="text-xs text-[#A1A1A6] leading-relaxed">
+            Bitte melden Sie sich mit Ihrer geschäftlichen E-Mail-Adresse an oder legen Sie ein neues Mitarbeiterkonto an.
           </p>
-          <div class="space-y-2 text-xs">
-            <button type="button" onclick="quickLogin('t.becker@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-bronze/30 border border-white/10 transition flex items-center justify-between">
-              <span><strong>Thomas Becker</strong> · Vorgesetzter</span>
-              <span class="text-[#D8A86B]">→</span>
-            </button>
-            <button type="button" onclick="quickLogin('a.weber@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-bronze/30 border border-white/10 transition flex items-center justify-between">
-              <span><strong>Anna Weber</strong> · Vorgesetzte</span>
-              <span class="text-[#D8A86B]">→</span>
-            </button>
-            <button type="button" onclick="quickLogin('l.meyer@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition flex items-center justify-between">
-              <span><strong>Lukas Meyer</strong> · Mitarbeiter</span>
-              <span class="text-[#A79C8B]">→</span>
-            </button>
-            <button type="button" onclick="quickLogin('s.klein@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition flex items-center justify-between">
-              <span><strong>Sophie Klein</strong> · Mitarbeiterin</span>
-              <span class="text-[#A79C8B]">→</span>
-            </button>
-            <button type="button" onclick="quickLogin('j.hoffmann@becker-solingen.de')" class="w-full text-left px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 transition flex items-center justify-between">
-              <span><strong>Jonas Hoffmann</strong> · Mitarbeiter</span>
-              <span class="text-[#A79C8B]">→</span>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -103,11 +75,11 @@
         <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
           <div>
             <label class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Geschäftliche E-Mail</label>
-            <input id="loginEmail" type="email" required placeholder="name@becker-solingen.de" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder focus:outline-none focus:border-bronze text-sm" />
+            <input id="loginEmail" type="email" required autocomplete="email" placeholder="name@becker-solingen.de" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder focus:outline-none focus:border-bronze text-sm" />
           </div>
           <div>
             <label class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Passwort</label>
-            <input id="loginPassword" type="password" required placeholder="••••••••" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder focus:outline-none focus:border-bronze text-sm" />
+            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder focus:outline-none focus:border-bronze text-sm" />
           </div>
           <button type="submit" class="w-full py-3.5 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-md">
             Ins Aufgabenportal einloggen →
@@ -305,12 +277,6 @@
       const el = document.getElementById('authError');
       el.textContent = msg;
       el.classList.remove('hidden');
-    }
-
-    async function quickLogin(email) {
-      document.getElementById('loginEmail').value = email;
-      document.getElementById('loginPassword').value = 'Becker2026!';
-      await submitLogin(email, 'Becker2026!');
     }
 
     async function handleLogin(e) {
