@@ -1,6 +1,6 @@
 // ============================================================================
 // BECKER SOLINGEN – BACKEND API (Node.js + Express + PostgreSQL)
-// Inkl. DB-Setup, 24h-Archiv, E-Mail-Versand & Mehrfach-Zuweisung
+// Inkl. DB-Setup, 24h-Archiv, E-Mail-Versand & Mehrfach-Zuweisung mit Duplikat-Schutz
 // ============================================================================
 require('dotenv').config();
 const fs = require('fs');
@@ -26,7 +26,7 @@ const pool = new Pool({
 
 const JWT_SECRET = process.env.JWT_SECRET || 'BeckerSolingenPortal2026!';
 
-// Hilfsfunktion: E-Mail-Benachrichtigung über Resend senden
+// Hilfsfunktion: E-Mail-Benachrichtigung über Resend senden (mit 8s-Timeout)
 async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, beschreibung, prioritaet, faellig_am }) {
   if (!process.env.RESEND_API_KEY || !to) return;
 
@@ -35,6 +35,7 @@ async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, besc
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
+      signal: AbortSignal.timeout(8000),
       headers: {
         'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
         'Content-Type': 'application/json'
@@ -70,6 +71,29 @@ async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, besc
   } catch (err) {
     console.error('E-Mail-Fehler:', err.message);
   }
+}
+
+// Hilfsfunktion: E-Mails nicht-blockierend im Hintergrund versenden
+function dispatchTaskEmailsAsync(targetIds, payload) {
+  const uniqueIds = [...new Set(targetIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  if (uniqueIds.length === 0 || !process.env.RESEND_API_KEY) return;
+
+  pool.query(
+    'SELECT id, vorname, email FROM mitarbeiter WHERE id = ANY($1::int[])',
+    [uniqueIds]
+  ).then(empfaengerRes => {
+    return Promise.allSettled(
+      empfaengerRes.rows.map(emp =>
+        sendTaskEmail({
+          to: emp.email,
+          empfaengerName: emp.vorname,
+          ...payload
+        })
+      )
+    );
+  }).catch(err => {
+    console.error('E-Mail-Abfrage-Fehler:', err.message);
+  });
 }
 
 // Automatisches Initialisieren der Tabellen beim Serverstart, falls noch leer
@@ -276,27 +300,14 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
 
     await client.query('COMMIT');
 
-    // E-Mails parallel an alle zugewiesenen Mitarbeiter (außer sich selbst) senden
     const emailTargetIds = zielIds.filter(id => id !== Number(req.user.id));
-    if (emailTargetIds.length > 0) {
-      const empfaengerRes = await pool.query(
-        'SELECT id, vorname, email FROM mitarbeiter WHERE id = ANY($1::int[])',
-        [emailTargetIds]
-      );
-      await Promise.allSettled(
-        empfaengerRes.rows.map(emp =>
-          sendTaskEmail({
-            to: emp.email,
-            empfaengerName: emp.vorname,
-            auftraggeberName: req.user.name,
-            titel: titel.trim(),
-            beschreibung,
-            prioritaet: prioritaet || 'mittel',
-            faellig_am
-          })
-        )
-      );
-    }
+    dispatchTaskEmailsAsync(emailTargetIds, {
+      auftraggeberName: req.user.name,
+      titel: titel.trim(),
+      beschreibung,
+      prioritaet: prioritaet || 'mittel',
+      faellig_am
+    });
 
     const viewResult = await pool.query(
       'SELECT * FROM v_aufgaben_uebersicht WHERE id = ANY($1::int[]) ORDER BY id ASC',
@@ -374,6 +385,9 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
     const currentAssigneeId = Number(aufgabe.zugewiesen_an_id);
     const notifyIds = [];
     const affectedIds = [aufgabeId];
+    const createdForIds = [];
+    const skippedExistingIds = [];
+    let transferredToId = null;
     let extraIds;
 
     if (zielIds.includes(currentAssigneeId)) {
@@ -387,10 +401,28 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
         'UPDATE aufgaben SET zugewiesen_an_id = $1 WHERE id = $2',
         [newMainId, aufgabeId]
       );
+      transferredToId = newMainId;
       notifyIds.push(newMainId);
     }
 
     for (const empId of extraIds) {
+      // Verhindert versehentliche Duplikate, falls dieselbe offene Aufgabe bereits dort liegt
+      const dupCheck = await client.query(
+        `SELECT id FROM aufgaben
+         WHERE zugewiesen_an_id = $1
+           AND titel = $2
+           AND COALESCE(beschreibung, '') = COALESCE($3, '')
+           AND erteilt_von_id = $4
+           AND status != 'erledigt'
+         LIMIT 1`,
+        [empId, aufgabe.titel, aufgabe.beschreibung, req.user.id]
+      );
+
+      if (dupCheck.rowCount > 0) {
+        skippedExistingIds.push(empId);
+        continue;
+      }
+
       const insert = await client.query(
         `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am)
          VALUES ($1, $2, $3, $4, $5, $6)
@@ -398,38 +430,31 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
         [aufgabe.titel, aufgabe.beschreibung, aufgabe.prioritaet, empId, req.user.id, aufgabe.faellig_am]
       );
       affectedIds.push(insert.rows[0].id);
+      createdForIds.push(empId);
       notifyIds.push(empId);
     }
 
     await client.query('COMMIT');
 
-    // E-Mails parallel nur an neu hinzugefügte Empfänger (außer sich selbst)
-    const emailTargetIds = [...new Set(notifyIds)].filter(id => id !== Number(req.user.id));
-    if (emailTargetIds.length > 0) {
-      const empfaengerRes = await pool.query(
-        'SELECT id, vorname, email FROM mitarbeiter WHERE id = ANY($1::int[])',
-        [emailTargetIds]
-      );
-      await Promise.allSettled(
-        empfaengerRes.rows.map(emp =>
-          sendTaskEmail({
-            to: emp.email,
-            empfaengerName: emp.vorname,
-            auftraggeberName: req.user.name,
-            titel: aufgabe.titel,
-            beschreibung: aufgabe.beschreibung,
-            prioritaet: aufgabe.prioritaet,
-            faellig_am: aufgabe.faellig_am
-          })
-        )
-      );
-    }
+    const emailTargetIds = notifyIds.filter(id => id !== Number(req.user.id));
+    dispatchTaskEmailsAsync(emailTargetIds, {
+      auftraggeberName: req.user.name,
+      titel: aufgabe.titel,
+      beschreibung: aufgabe.beschreibung,
+      prioritaet: aufgabe.prioritaet,
+      faellig_am: aufgabe.faellig_am
+    });
 
     const updated = await pool.query(
       'SELECT * FROM v_aufgaben_uebersicht WHERE id = ANY($1::int[]) ORDER BY id ASC',
       [affectedIds]
     );
-    res.json(updated.rows);
+    res.json({
+      tasks: updated.rows,
+      transferred_to_id: transferredToId,
+      created_for_ids: createdForIds,
+      skipped_existing_ids: skippedExistingIds
+    });
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch (_) {}
     console.error(err);
