@@ -1,5 +1,4 @@
-/* Becker Solingen – Apple-inspirierter, minimalistischer UI-Look
-   Systemschrift (SF Pro auf Apple-Geräten), ruhige Flächen und dezente Motion. */
+/* Becker Solingen – Apple-inspirierter, minimalistischer UI-Look */
 
 :root {
   --page: #f5f5f7;
@@ -11,6 +10,7 @@
   --accent: #0071e3;
   --accent-hover: #0077ed;
   --success: #248a52;
+  --danger: #c9302c;
   --radius: 18px;
   --shadow: 0 12px 36px rgba(0, 0, 0, .045);
   --ease: cubic-bezier(.22, 1, .36, 1);
@@ -72,6 +72,9 @@ label {
   letter-spacing: -.005em;
 }
 
+::selection { background: rgba(0, 113, 227, .16); }
+
+/* === Auth Screen === */
 #authScreen {
   padding: clamp(18px, 4vw, 56px) !important;
   animation: rise-in .7s var(--ease) both;
@@ -110,37 +113,16 @@ label {
   font-style: normal !important;
 }
 
-#authScreen p {
-  letter-spacing: -.01em;
-}
+#authScreen p { letter-spacing: -.01em; }
 
 #authScreen > div > div:first-child > span {
-  background: rgba(255,255,255,.09) !important;
+  background: rgba(255, 255, 255, .09) !important;
   color: #e5e5ea !important;
-  border-color: rgba(255,255,255,.12) !important;
+  border-color: rgba(255, 255, 255, .12) !important;
   letter-spacing: .04em !important;
 }
 
-#authScreen > div > div:first-child button {
-  background: rgba(255,255,255,.055) !important;
-  border: 1px solid rgba(255,255,255,.09) !important;
-  border-radius: 12px !important;
-  padding: 12px 13px !important;
-}
-
-#authScreen > div > div:first-child button:hover {
-  background: rgba(255,255,255,.12) !important;
-  border-color: rgba(255,255,255,.18) !important;
-  transform: translateX(3px);
-}
-
-#authScreen > div > div:first-child button span:last-child {
-  color: #b7b7bd !important;
-}
-
-#authScreen .bg-sand {
-  background: #f5f5f7 !important;
-}
+#authScreen .bg-sand { background: #f5f5f7 !important; }
 
 #authScreen #tabLoginBtn,
 #authScreen #tabRegisterBtn {
@@ -151,7 +133,7 @@ label {
 #authScreen #tabLoginBtn.bg-white,
 #authScreen #tabRegisterBtn.bg-white {
   background: #fff !important;
-  box-shadow: 0 1px 4px rgba(0,0,0,.09) !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .09) !important;
 }
 
 #authScreen form { animation: fade-in .35s var(--ease) both; }
@@ -165,7 +147,7 @@ label {
 }
 
 #authScreen form button[type="submit"],
-#appScreen form button[type="submit"] {
+#appScreen #createTaskBtn {
   min-height: 46px;
   background: var(--accent) !important;
   color: #fff !important;
@@ -177,18 +159,21 @@ label {
 }
 
 #authScreen form button[type="submit"]:hover,
-#appScreen form button[type="submit"]:hover {
+#appScreen #createTaskBtn:hover {
   background: var(--accent-hover) !important;
   border-color: var(--accent-hover) !important;
   transform: translateY(-1px);
   box-shadow: 0 5px 14px rgba(0, 113, 227, .18) !important;
 }
 
+#authError { border-radius: 12px !important; }
+
+/* === App Shell & Header === */
 #appScreen { animation: fade-in .55s var(--ease) both; }
 
 #appScreen header {
-  background: rgba(255,255,255,.82) !important;
-  border-bottom: 1px solid rgba(0,0,0,.07) !important;
+  background: rgba(255, 255, 255, .82) !important;
+  border-bottom: 1px solid rgba(0, 0, 0, .07) !important;
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
 }
@@ -215,36 +200,98 @@ label {
   padding: 9px 15px !important;
 }
 
-#appScreen header button:hover {
-  background: #e9e9ed !important;
-}
+#appScreen header button:hover { background: #e9e9ed !important; }
 
 #appScreen main {
   max-width: 1240px !important;
-  padding-top: clamp(28px, 4vw, 52px) !important;
+  padding-top: clamp(22px, 3vw, 38px) !important;
   padding-bottom: 64px !important;
 }
 
-#appScreen main > .grid:first-child {
-  gap: 14px !important;
-  margin-bottom: 28px !important;
+/* === Zentrale Reiter-Navigation === */
+.portal-view-nav {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
-#appScreen main > .grid:first-child > div {
+.view-tabs-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  background: #e9e9ed;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 0, 0, .05);
+}
+
+#appScreen #portalViewNav .portal-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 9px;
+  border: none;
+  background: transparent;
+  color: #515154;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+}
+
+#appScreen #portalViewNav .portal-tab-btn:hover { color: #1d1d1f; }
+
+#appScreen #portalViewNav .portal-tab-btn.active {
+  background: #fff;
+  color: #1d1d1f;
+  font-weight: 650;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, .1);
+}
+
+.tab-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  background: rgba(0, 0, 0, .07);
+  color: #6e6e73;
+}
+
+.tab-badge.has-open {
+  background: rgba(0, 113, 227, .12);
+  color: #0071e3;
+}
+
+/* === KPI-Leiste & Aufgaben-Layout === */
+#appScreen #kpiGrid {
+  gap: 14px !important;
+  margin-bottom: 24px !important;
+}
+
+#appScreen #kpiGrid > div {
   background: #fff !important;
-  border: 1px solid rgba(0,0,0,.055) !important;
+  border: 1px solid rgba(0, 0, 0, .055) !important;
   border-radius: 18px !important;
   box-shadow: none !important;
-  padding: 21px 22px !important;
+  padding: 20px 22px !important;
   transition: transform .35s var(--ease), box-shadow .35s var(--ease);
 }
 
-#appScreen main > .grid:first-child > div:hover {
+#appScreen #kpiGrid > div:hover {
   transform: translateY(-3px);
   box-shadow: var(--shadow);
 }
 
-#appScreen main > .grid:first-child > div > div:first-child {
+#appScreen #kpiGrid > div > div:first-child {
   color: var(--muted) !important;
   font-size: 11px !important;
   font-weight: 600 !important;
@@ -252,7 +299,7 @@ label {
   text-transform: none !important;
 }
 
-#appScreen main > .grid:first-child > div > div:last-child {
+#appScreen #kpiGrid > div > div:last-child {
   color: var(--ink) !important;
   font-family: inherit !important;
   font-size: 32px !important;
@@ -260,58 +307,33 @@ label {
   letter-spacing: -.065em !important;
 }
 
-#appScreen main > .grid:last-child {
-  gap: 22px !important;
-}
+#appScreen #tasksLayout { gap: 22px !important; }
 
-#appScreen main > .grid:last-child > div:first-child {
+#appScreen #createTaskCard {
   background: #fff !important;
-  border: 1px solid rgba(0,0,0,.055) !important;
+  border: 1px solid rgba(0, 0, 0, .055) !important;
   border-radius: 20px !important;
   box-shadow: none !important;
   padding: 24px !important;
 }
 
-#appScreen main > .grid:last-child > div:first-child h2 {
+#appScreen #createTaskCard h2 {
   font-family: inherit !important;
   font-size: 21px !important;
   font-weight: 650 !important;
   letter-spacing: -.045em !important;
 }
 
-#appScreen main > .grid:last-child > div:first-child input,
-#appScreen main > .grid:last-child > div:first-child textarea,
-#appScreen main > .grid:last-child > div:first-child select {
+#appScreen #createTaskCard input:not(.assignee-check):not(.picker-search-input),
+#appScreen #createTaskCard textarea,
+#appScreen #createTaskCard select:not(.picker-dept-select) {
   min-height: 43px;
   font-size: 13px !important;
 }
 
-#appScreen main > .grid:last-child > div:first-child textarea {
-  min-height: 88px;
-}
-
-#appScreen main > .grid:last-child > div:last-child > div:first-child {
-  background: #fff !important;
-  border: 1px solid rgba(0,0,0,.055) !important;
-  border-radius: 16px !important;
-  box-shadow: none !important;
-  padding: 12px !important;
-}
-
-#appScreen button.bg-ink {
-  background: #1d1d1f !important;
-  color: #fff !important;
-}
-
-#appScreen button.bg-sand {
-  background: #f5f5f7 !important;
-  color: #515154 !important;
-}
-
-#appScreen button.bg-sand:hover {
-  background: #e9e9ed !important;
-  color: #1d1d1f !important;
-}
+#appScreen button.bg-ink { background: #1d1d1f !important; color: #fff !important; }
+#appScreen button.bg-sand { background: #f5f5f7 !important; color: #515154 !important; }
+#appScreen button.bg-sand:hover { background: #e9e9ed !important; color: #1d1d1f !important; }
 
 #appScreen button.bg-bronze,
 #appScreen button.bg-sage {
@@ -321,26 +343,85 @@ label {
 }
 
 #appScreen button.bg-bronze:hover,
-#appScreen button.bg-sage:hover {
-  background: var(--accent-hover) !important;
+#appScreen button.bg-sage:hover { background: var(--accent-hover) !important; }
+
+/* === Kompakte Filterleiste === */
+#appScreen #taskFilterBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, .06);
+  border-radius: 16px;
+  padding: 10px 12px;
 }
 
+.task-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+#appScreen #taskFilterBar button.filter-pill {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: none;
+  background: #f2f2f5;
+  color: #515154;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+#appScreen #taskFilterBar button.filter-pill:hover {
+  background: #e7e7ec;
+  color: #1d1d1f;
+}
+
+#appScreen #taskFilterBar button.filter-pill.active {
+  background: #1d1d1f;
+  color: #f5f5f7;
+  font-weight: 600;
+}
+
+#appScreen #taskFilterBar button.refresh-link-btn {
+  margin-left: auto;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
+  color: #9c6b2e;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+#appScreen #taskFilterBar button.refresh-link-btn:hover { text-decoration: underline; }
+
+/* === Aufgabenkarten === */
 #appScreen #taskList { gap: 12px !important; }
 
 #appScreen #taskList > div {
   background: #fff !important;
-  border: 1px solid rgba(0,0,0,.065) !important;
+  border: 1px solid rgba(0, 0, 0, .065) !important;
   border-radius: 17px !important;
   box-shadow: none !important;
   padding: 21px 22px !important;
-  animation: card-in .5s var(--ease) both;
+  animation: none !important;
   transition: transform .3s var(--ease), box-shadow .3s var(--ease), border-color .3s ease;
+}
+
+#appScreen #taskList > div.task-card-enter {
+  animation: card-in .35s var(--ease) both !important;
 }
 
 #appScreen #taskList > div:hover {
   transform: translateY(-2px);
   border-color: #d2d2d7 !important;
-  box-shadow: 0 10px 28px rgba(0,0,0,.055) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .055) !important;
 }
 
 #appScreen #taskList h3 {
@@ -350,25 +431,12 @@ label {
   letter-spacing: -.035em !important;
 }
 
-#appScreen #taskList .border-t {
-  border-color: #ededf0 !important;
-}
-
-#appScreen #taskList button {
-  border-radius: 999px !important;
-  padding: 8px 13px !important;
-}
-
+#appScreen #taskList .border-t { border-color: #ededf0 !important; }
+#appScreen #taskList button { border-radius: 999px !important; padding: 8px 13px !important; }
 #appScreen .rounded-2xl { border-radius: 18px !important; }
 #appScreen .rounded-xl { border-radius: 12px !important; }
 
-#authError {
-  border-radius: 12px !important;
-}
-
-::selection { background: rgba(0, 113, 227, .16); }
-
-/* === Rich-Text-Editor (Gmail-Stil) === */
+/* === Rich-Text-Editor === */
 .rich-editor {
   border: 1px solid #d2d2d7 !important;
   border-radius: 12px !important;
@@ -391,9 +459,7 @@ label {
   line-height: 1;
 }
 
-.rich-btn:hover {
-  background: rgba(0, 0, 0, .07) !important;
-}
+.rich-btn:hover { background: rgba(0, 0, 0, .07) !important; }
 
 .rich-input {
   min-height: 110px;
@@ -409,34 +475,501 @@ label {
   pointer-events: none;
 }
 
-.rich-input ul,
-.task-desc-content ul {
-  list-style-type: disc;
-  padding-left: 20px;
-  margin: 6px 0;
+.rich-input ul, .task-desc-content ul { list-style-type: disc; padding-left: 20px; margin: 6px 0; }
+.rich-input ol, .task-desc-content ol { list-style-type: decimal; padding-left: 20px; margin: 6px 0; }
+.task-desc-content b, .task-desc-content strong { color: var(--ink); font-weight: 650; }
+
+/* === Gemeinsame Mitarbeiter-Picker === */
+#appScreen .picker-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
 }
 
-.rich-input ol,
-.task-desc-content ol {
-  list-style-type: decimal;
-  padding-left: 20px;
-  margin: 6px 0;
+#appScreen .picker-search-icon {
+  position: absolute;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  color: #86868b;
+  pointer-events: none;
 }
 
-.task-desc-content b,
-.task-desc-content strong {
-  color: var(--ink);
-  font-weight: 650;
+#appScreen input.picker-search-input {
+  width: 100% !important;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 28px 0 32px !important;
+  border: 1px solid #e5e5ea !important;
+  border-radius: 10px !important;
+  background: #f5f5f7 !important;
+  color: #1d1d1f !important;
+  font-size: 12.5px !important;
+  box-shadow: none !important;
 }
 
+#appScreen input.picker-search-input:focus {
+  background: #fff !important;
+  border-color: #0071e3 !important;
+  box-shadow: 0 0 0 3px rgba(0, 113, 227, .12) !important;
+}
+
+#appScreen button.picker-search-clear {
+  position: absolute;
+  right: 7px;
+  width: 20px;
+  height: 20px;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background: rgba(0, 0, 0, .08) !important;
+  color: #515154 !important;
+  font-size: 12px !important;
+  line-height: 1 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#appScreen button.picker-search-clear:hover { background: rgba(0, 0, 0, .14) !important; }
+
+#appScreen select.picker-dept-select {
+  width: auto !important;
+  max-width: 195px;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 28px 0 10px !important;
+  border: 1px solid #e5e5ea !important;
+  border-radius: 10px !important;
+  background-color: #f5f5f7 !important;
+  color: #1d1d1f !important;
+  font-size: 12px !important;
+  font-weight: 550 !important;
+  cursor: pointer;
+}
+
+.picker-caret { font-size: 10px; opacity: .65; }
+.picker-hint { font-size: 10.5px; color: #86868b; }
+.trigger-dot { width: 7px; height: 7px; border-radius: 999px; background: #0071e3; flex-shrink: 0; }
+
+.emp-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #e9e9ed;
+  color: #424245;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.emp-avatar.is-selected { background: rgba(0, 113, 227, .14); color: #0071e3; }
+.emp-row-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.emp-row-name { font-size: 12.5px; font-weight: 550; color: #1d1d1f; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.emp-row-sub { font-size: 10.5px; color: #86868b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker-empty { padding: 16px 10px; text-align: center; font-size: 12px; color: #86868b; }
+.picker-trunc-note { padding: 6px 8px 4px; text-align: center; font-size: 11px; color: #86868b; border-top: 1px dashed #ededf0; margin-top: 4px; }
+
+/* === Mitarbeiter-Filterleiste === */
+#employeeFilterBar {
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, .06);
+  border-radius: 16px;
+  padding: 12px 14px;
+}
+
+.employee-filter-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 9px;
+}
+
+.employee-filter-label { font-size: 11px; font-weight: 600; color: #6e6e73; }
+.employee-filter-hint { font-size: 11px; color: #86868b; }
+.emp-filter-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+#empFilterComboboxWrap {
+  position: relative;
+  flex: 1 1 220px;
+  max-width: 340px;
+  min-width: 190px;
+}
+
+#appScreen button.emp-filter-trigger {
+  width: 100%;
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 10px 0 12px !important;
+  border-radius: 10px !important;
+  border: 1px solid #d2d2d7 !important;
+  background: #fff !important;
+  color: #1d1d1f !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#appScreen button.emp-filter-trigger:hover { border-color: #0071e3 !important; }
+
+#appScreen button.emp-filter-trigger.has-selection {
+  background: rgba(0, 113, 227, .07) !important;
+  border-color: rgba(0, 113, 227, .45) !important;
+  color: #0058b3 !important;
+  font-weight: 600 !important;
+}
+
+.emp-trigger-left { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.emp-trigger-left span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.emp-trigger-right { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+.emp-trigger-count {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .06);
+  color: #515154;
+}
+
+.emp-filter-trigger.has-selection .emp-trigger-count { background: #0071e3; color: #fff; }
+
+#empFilterDropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 55;
+  min-width: 280px;
+  background: #fff;
+  border: 1px solid #d2d2d7;
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .14);
+  padding: 10px;
+}
+
+.emp-dropdown-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 2px 6px;
+  font-size: 11px;
+  color: #6e6e73;
+}
+
+.emp-only-open-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 500;
+  color: #424245;
+}
+
+#empFilterList { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+
+#appScreen button.emp-filter-option {
+  width: 100%;
+  padding: 7px 8px !important;
+  border: none !important;
+  border-radius: 9px !important;
+  background: transparent !important;
+  color: #1d1d1f !important;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+}
+
+#appScreen button.emp-filter-option:hover { background: #f5f5f7 !important; }
+#appScreen button.emp-filter-option.active { background: rgba(0, 113, 227, .09) !important; }
+
+.emp-opt-stat {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .05);
+  color: #6e6e73;
+  white-space: nowrap;
+}
+
+.emp-opt-stat.has-open { background: rgba(0, 113, 227, .12); color: #0071e3; }
+
+#appScreen button.emp-filter-reset {
+  height: 36px !important;
+  padding: 0 11px !important;
+  border-radius: 10px !important;
+  border: 1px solid #e5e5ea !important;
+  background: #f5f5f7 !important;
+  color: #515154 !important;
+  font-size: 12px !important;
+  font-weight: 550 !important;
+}
+
+#appScreen button.emp-filter-reset:hover { background: #e9e9ed !important; color: #1d1d1f !important; }
+.emp-filter-meta { margin-left: auto; font-size: 11.5px; font-weight: 500; color: #6e6e73; white-space: nowrap; }
+
+/* === "Zuweisen an" Chips & Picker === */
+#createSelectedChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 86px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+
+.selected-emp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 6px 4px 9px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid rgba(0, 113, 227, .28);
+  color: #1d1d1f;
+  font-size: 11.5px;
+  font-weight: 550;
+  max-width: 100%;
+}
+
+.selected-emp-chip .chip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+
+#appScreen .selected-emp-chip button.chip-remove {
+  width: 17px;
+  height: 17px;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background: rgba(0, 0, 0, .06) !important;
+  color: #515154 !important;
+  font-size: 11px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#appScreen .selected-emp-chip button.chip-remove:hover { background: rgba(201, 48, 44, .14) !important; color: #c9302c !important; }
+.create-chips-empty { font-size: 11.5px; color: #c9302c; padding: 2px; }
+
+#appScreen button.create-picker-trigger {
+  width: 100%;
+  min-height: 38px !important;
+  height: 38px !important;
+  padding: 0 11px !important;
+  border-radius: 12px !important;
+  border: 1px solid #d2d2d7 !important;
+  background: #fff !important;
+  color: #6e6e73 !important;
+  font-size: 12.5px !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+#appScreen button.create-picker-trigger:hover,
+#appScreen button.create-picker-trigger.is-open { border-color: #0071e3 !important; color: #1d1d1f !important; }
+
+#createAssigneePanel {
+  margin-top: 8px;
+  padding: 10px;
+  border: 1px solid #d2d2d7;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .06);
+}
+
+.create-dept-row:not(.hidden) { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+#appScreen .create-dept-row select.picker-dept-select { flex: 1 1 auto; max-width: none; }
+
+#appScreen button.add-dept-btn {
+  height: 36px !important;
+  padding: 0 10px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(0, 113, 227, .3) !important;
+  background: rgba(0, 113, 227, .08) !important;
+  color: #0071e3 !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  white-space: nowrap;
+}
+
+#appScreen button.add-dept-btn:hover { background: rgba(0, 113, 227, .15) !important; }
+.create-quick-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 8px 2px 6px; }
+#createAssigneeList { max-height: 205px; overflow-y: auto; padding-right: 2px; }
+
+.create-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #ededf0;
+  font-size: 11.5px;
+  color: #6e6e73;
+}
+
+#appScreen button.picker-done-btn {
+  padding: 5px 12px !important;
+  border-radius: 999px !important;
+  background: #0071e3 !important;
+  color: #fff !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border: none !important;
+}
+
+#appScreen button.picker-done-btn:hover { background: #0077ed !important; }
+
+/* === Checkbox-Zeilen & Karten-Popover === */
+#appScreen input[type="checkbox"].assignee-check {
+  appearance: auto !important;
+  -webkit-appearance: checkbox !important;
+  min-height: 16px !important;
+  height: 16px !important;
+  width: 16px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  accent-color: #0071e3;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+#appScreen .assignee-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  cursor: pointer;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  color: #1d1d1f !important;
+}
+
+#appScreen .assignee-item:hover { background: #f5f5f7; }
+#appScreen .assignee-item.is-checked { background: rgba(0, 113, 227, .06); }
+#appScreen .assignee-meta { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; flex-shrink: 0; }
+#appScreen .assignee-role { color: #86868b; font-size: 10.5px; font-weight: 500; }
+#appScreen .assignee-exists-tag { font-size: 10px; font-weight: 600; color: #248a52; background: rgba(36, 138, 82, .1); padding: 2px 6px; border-radius: 999px; }
+
+#appScreen .assignee-action-link {
+  background: none !important;
+  border: none !important;
+  padding: 0 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  color: #0071e3 !important;
+  white-space: nowrap;
+}
+
+#appScreen .assignee-action-link:hover { text-decoration: underline; }
+#appScreen .assignee-action-link.is-muted { color: #6e6e73 !important; font-weight: 500 !important; }
+
+#appScreen .assignee-popover-wrap { position: relative; display: inline-block; }
+
+#appScreen .assignee-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px !important;
+  margin-left: 4px;
+  border-radius: 8px !important;
+  background: #f5f5f7 !important;
+  border: 1px solid #e5e5ea !important;
+  color: #1d1d1f !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+#appScreen .assignee-trigger:hover { border-color: #0071e3 !important; color: #0071e3 !important; }
+
+#appScreen .assignee-popover {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 60;
+  width: 300px;
+  background: #fff;
+  border: 1px solid #d2d2d7;
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .15);
+  padding: 10px;
+}
+
+#appScreen .assignee-popover .picker-dept-select { width: 100% !important; max-width: none; margin-bottom: 6px; }
+#appScreen #taskList > div.card-popover-open { position: relative; z-index: 40; opacity: 1 !important; }
+
+#appScreen .assignee-popover button.popover-save {
+  padding: 6px 13px !important;
+  border-radius: 999px !important;
+  background: #0071e3 !important;
+  color: #fff !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  border: none !important;
+}
+
+#appScreen .assignee-popover button.popover-save:hover:not(:disabled) { background: #0077ed !important; }
+#appScreen .assignee-popover button.popover-save:disabled { opacity: .6; cursor: wait; }
+
+#appScreen .assignee-popover button.popover-cancel {
+  padding: 6px 12px !important;
+  border-radius: 999px !important;
+  background: #f5f5f7 !important;
+  color: #424245 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  border: 1px solid #e5e5ea !important;
+}
+
+/* === Toast === */
+#portalToast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  z-index: 120;
+  max-width: min(92vw, 520px);
+  padding: 11px 18px;
+  border-radius: 999px;
+  background: #1d1d1f;
+  color: #f5f5f7;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .2);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .22s ease, transform .22s ease;
+  text-align: center;
+}
+
+#portalToast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+#portalToast.error { background: var(--danger); color: #fff; }
+
+/* === Animationen & Responsive === */
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(14px) scale(.99); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-@keyframes fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes card-in {
   from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
@@ -445,9 +978,14 @@ label {
 @media (max-width: 767px) {
   #authScreen > div { grid-template-columns: 1fr !important; }
   #authScreen > div > div:first-child { gap: 26px; }
-  #appScreen header > div { align-items: center; }
-  #appScreen main > .grid:last-child { gap: 16px !important; }
+  #appScreen #tasksLayout { gap: 16px !important; }
   #appScreen #taskList > div { padding: 17px !important; }
+}
+
+@media (max-width: 640px) {
+  #empFilterComboboxWrap { max-width: none; }
+  .emp-filter-meta { width: 100%; margin-left: 0; }
+  #appScreen .assignee-popover { left: auto; right: 0; width: 265px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
