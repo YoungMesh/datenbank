@@ -6,906 +6,9 @@
   <meta name="theme-color" content="#f5f5f7" />
   <title>Becker Solingen – Aufgabenportal</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="tailwind-config.js"></script>
   <link rel="stylesheet" href="custom.css" />
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            cream: '#FBF8F3',
-            sand: '#F2EDE4',
-            sandBorder: '#E3DACB',
-            ink: '#1D1B18',
-            muted: '#58524B',
-            subtle: '#8A8276',
-            bronze: '#9C6B2E',
-            bronzeDark: '#7A5322',
-            sage: '#4F6B4E'
-          },
-          fontFamily: {
-            serif: ['Fraunces', 'Georgia', 'serif'],
-            sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'system-ui', 'sans-serif']
-          }
-        }
-      }
-    };
-  </script>
-  <!-- Styles für Filterleiste, skalierbare Mitarbeiter-Picker (100+ MA), Popover & Toast -->
-  <style>
-    /* Verhindert erneutes Aufblitzen bestehender Karten beim Aktualisieren */
-    #appScreen #taskList > div {
-      animation: none !important;
-    }
-
-    #appScreen #taskList > div.task-card-enter {
-      animation: card-in .35s var(--ease, cubic-bezier(.22, 1, .36, 1)) both !important;
-    }
-
-    /* === Kompakte Filterleiste inkl. integrierter Reiter === */
-    #appScreen #taskFilterBar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      background: #fff;
-      border: 1px solid rgba(0, 0, 0, .06);
-      border-radius: 16px;
-      padding: 10px 12px;
-    }
-
-    .task-filter-group {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px;
-    }
-
-    #appScreen #taskFilterBar button.filter-pill {
-      padding: 5px 8px;
-      border-radius: 8px;
-      border: none;
-      background: #f2f2f5;
-      color: #515154;
-      font-size: 11.5px;
-      font-weight: 500;
-      line-height: 1.25;
-      white-space: nowrap;
-      transition: background .16s ease, color .16s ease;
-    }
-
-    #appScreen #taskFilterBar button.filter-pill:hover {
-      background: #e7e7ec;
-      color: #1d1d1f;
-    }
-
-    #appScreen #taskFilterBar button.filter-pill.active {
-      background: #1d1d1f;
-      color: #f5f5f7;
-      font-weight: 600;
-    }
-
-    #appScreen #taskFilterBar button.refresh-link-btn {
-      margin-left: auto;
-      padding: 4px 2px;
-      border: none;
-      background: transparent;
-      color: #9c6b2e;
-      font-size: 11.5px;
-      font-weight: 600;
-      white-space: nowrap;
-      cursor: pointer;
-    }
-
-    #appScreen #taskFilterBar button.refresh-link-btn:hover {
-      text-decoration: underline;
-    }
-
-    /* === Reiter "Meine Aufgaben | Mitarbeiter" (nur für Vorgesetzte sichtbar) === */
-    #viewTabsWrapper:not(.hidden) {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      margin-left: 2px;
-    }
-
-    .view-tabs-divider {
-      display: none;
-      width: 1px;
-      height: 18px;
-      background: rgba(0, 0, 0, .12);
-      flex-shrink: 0;
-    }
-
-    @media (min-width: 1200px) {
-      .view-tabs-divider {
-        display: inline-block;
-      }
-    }
-
-    .view-tabs-bar {
-      display: inline-flex;
-      align-items: center;
-      gap: 2px;
-      padding: 2px;
-      background: #e9e9ed;
-      border-radius: 10px;
-      border: 1px solid rgba(0, 0, 0, .04);
-    }
-
-    #appScreen #viewTabsWrapper .portal-tab-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 4px 7px;
-      border-radius: 8px;
-      border: none;
-      background: transparent;
-      color: #515154;
-      font-size: 11.5px;
-      font-weight: 550;
-      line-height: 1.2;
-      white-space: nowrap;
-      transition: background .18s ease, color .18s ease, box-shadow .18s ease;
-    }
-
-    #appScreen #viewTabsWrapper .portal-tab-btn:hover {
-      color: #1d1d1f;
-    }
-
-    #appScreen #viewTabsWrapper .portal-tab-btn.active {
-      background: #fff;
-      color: #1d1d1f;
-      font-weight: 650;
-      box-shadow: 0 1px 4px rgba(0, 0, 0, .1);
-    }
-
-    .tab-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 17px;
-      height: 17px;
-      padding: 0 5px;
-      border-radius: 999px;
-      font-size: 10px;
-      font-weight: 650;
-      background: rgba(0, 0, 0, .07);
-      color: #6e6e73;
-    }
-
-    .tab-badge.has-open {
-      background: rgba(0, 113, 227, .12);
-      color: #0071e3;
-    }
-
-    /* === Gemeinsame Bausteine für durchsuchbare Mitarbeiter-Picker === */
-    #appScreen .picker-search-wrap {
-      position: relative;
-      display: flex;
-      align-items: center;
-      width: 100%;
-    }
-
-    #appScreen .picker-search-icon {
-      position: absolute;
-      left: 10px;
-      width: 14px;
-      height: 14px;
-      color: #86868b;
-      pointer-events: none;
-    }
-
-    #appScreen input.picker-search-input {
-      width: 100% !important;
-      min-height: 36px !important;
-      height: 36px !important;
-      padding: 0 28px 0 32px !important;
-      border: 1px solid #e5e5ea !important;
-      border-radius: 10px !important;
-      background: #f5f5f7 !important;
-      color: #1d1d1f !important;
-      font-size: 12.5px !important;
-      font-weight: 450 !important;
-      box-shadow: none !important;
-      outline: none !important;
-      transition: background .15s ease, border-color .15s ease;
-    }
-
-    #appScreen input.picker-search-input:focus {
-      background: #fff !important;
-      border-color: #0071e3 !important;
-      box-shadow: 0 0 0 3px rgba(0, 113, 227, .12) !important;
-    }
-
-    #appScreen button.picker-search-clear {
-      position: absolute;
-      right: 7px;
-      width: 20px;
-      height: 20px;
-      padding: 0 !important;
-      border: none !important;
-      border-radius: 999px !important;
-      background: rgba(0, 0, 0, .08) !important;
-      color: #515154 !important;
-      font-size: 12px !important;
-      line-height: 1 !important;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    #appScreen button.picker-search-clear:hover {
-      background: rgba(0, 0, 0, .14) !important;
-    }
-
-    #appScreen select.picker-dept-select {
-      width: auto !important;
-      max-width: 190px;
-      min-height: 36px !important;
-      height: 36px !important;
-      padding: 0 28px 0 10px !important;
-      border: 1px solid #e5e5ea !important;
-      border-radius: 10px !important;
-      background-color: #f5f5f7 !important;
-      color: #1d1d1f !important;
-      font-size: 12px !important;
-      font-weight: 550 !important;
-      box-shadow: none !important;
-      cursor: pointer;
-    }
-
-    #appScreen select.picker-dept-select:focus {
-      border-color: #0071e3 !important;
-      outline: none !important;
-    }
-
-    .emp-avatar {
-      width: 24px;
-      height: 24px;
-      border-radius: 999px;
-      background: #e9e9ed;
-      color: #424245;
-      font-size: 10px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      letter-spacing: .02em;
-    }
-
-    .emp-avatar.is-selected {
-      background: rgba(0, 113, 227, .14);
-      color: #0071e3;
-    }
-
-    .emp-row-text {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      line-height: 1.25;
-    }
-
-    .emp-row-name {
-      font-size: 12.5px;
-      font-weight: 550;
-      color: #1d1d1f;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .emp-row-sub {
-      font-size: 10.5px;
-      color: #86868b;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .picker-empty {
-      padding: 16px 10px;
-      text-align: center;
-      font-size: 12px;
-      color: #86868b;
-    }
-
-    .picker-trunc-note {
-      padding: 6px 8px 4px;
-      text-align: center;
-      font-size: 11px;
-      color: #86868b;
-      border-top: 1px dashed #ededf0;
-      margin-top: 4px;
-    }
-
-    /* === Mitarbeiter-Filterleiste (Combobox + Abteilung statt 100 Chips) === */
-    #employeeFilterBar {
-      background: #fff;
-      border: 1px solid rgba(0, 0, 0, .06);
-      border-radius: 16px;
-      padding: 12px 14px;
-    }
-
-    .employee-filter-head {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      margin-bottom: 9px;
-    }
-
-    .employee-filter-label {
-      font-size: 11px;
-      font-weight: 600;
-      color: #6e6e73;
-      letter-spacing: .01em;
-    }
-
-    .employee-filter-hint {
-      font-size: 11px;
-      color: #86868b;
-    }
-
-    .emp-filter-controls {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-
-    #empFilterComboboxWrap {
-      position: relative;
-      flex: 1 1 220px;
-      max-width: 340px;
-      min-width: 190px;
-    }
-
-    #appScreen button.emp-filter-trigger {
-      width: 100%;
-      min-height: 36px !important;
-      height: 36px !important;
-      padding: 0 10px 0 12px !important;
-      border-radius: 10px !important;
-      border: 1px solid #d2d2d7 !important;
-      background: #fff !important;
-      color: #1d1d1f !important;
-      font-size: 12.5px !important;
-      font-weight: 550 !important;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      transition: border-color .15s ease, background .15s ease, color .15s ease;
-    }
-
-    #appScreen button.emp-filter-trigger:hover {
-      border-color: #0071e3 !important;
-    }
-
-    #appScreen button.emp-filter-trigger.has-selection {
-      background: rgba(0, 113, 227, .07) !important;
-      border-color: rgba(0, 113, 227, .45) !important;
-      color: #0058b3 !important;
-      font-weight: 600 !important;
-    }
-
-    .emp-trigger-left {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      min-width: 0;
-    }
-
-    .emp-trigger-left span {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .emp-trigger-right {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      flex-shrink: 0;
-    }
-
-    .emp-trigger-count {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(0, 0, 0, .06);
-      color: #515154;
-    }
-
-    .emp-filter-trigger.has-selection .emp-trigger-count {
-      background: #0071e3;
-      color: #fff;
-    }
-
-    #empFilterDropdown {
-      position: absolute;
-      left: 0;
-      right: 0;
-      top: calc(100% + 6px);
-      z-index: 55;
-      min-width: 280px;
-      background: #fff;
-      border: 1px solid #d2d2d7;
-      border-radius: 14px;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, .14);
-      padding: 10px;
-    }
-
-    .emp-dropdown-subbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin: 8px 2px 6px;
-      font-size: 11px;
-      color: #6e6e73;
-    }
-
-    .emp-only-open-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      cursor: pointer;
-      user-select: none;
-      font-weight: 500;
-      color: #424245;
-    }
-
-    #empFilterList {
-      max-height: 260px;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    #appScreen button.emp-filter-option {
-      width: 100%;
-      padding: 7px 8px !important;
-      border: none !important;
-      border-radius: 9px !important;
-      background: transparent !important;
-      color: #1d1d1f !important;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      text-align: left;
-      transition: background .14s ease;
-    }
-
-    #appScreen button.emp-filter-option:hover {
-      background: #f5f5f7 !important;
-    }
-
-    #appScreen button.emp-filter-option.active {
-      background: rgba(0, 113, 227, .09) !important;
-    }
-
-    .emp-opt-stat {
-      margin-left: auto;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      flex-shrink: 0;
-      font-size: 10.5px;
-      font-weight: 600;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(0, 0, 0, .05);
-      color: #6e6e73;
-      white-space: nowrap;
-    }
-
-    .emp-opt-stat.has-open {
-      background: rgba(0, 113, 227, .12);
-      color: #0071e3;
-    }
-
-    #appScreen button.emp-filter-reset {
-      height: 36px !important;
-      padding: 0 11px !important;
-      border-radius: 10px !important;
-      border: 1px solid #e5e5ea !important;
-      background: #f5f5f7 !important;
-      color: #515154 !important;
-      font-size: 12px !important;
-      font-weight: 550 !important;
-      white-space: nowrap;
-    }
-
-    #appScreen button.emp-filter-reset:hover {
-      background: #e9e9ed !important;
-      color: #1d1d1f !important;
-    }
-
-    .emp-filter-meta {
-      margin-left: auto;
-      font-size: 11.5px;
-      font-weight: 500;
-      color: #6e6e73;
-      white-space: nowrap;
-    }
-
-    /* === "Zuweisen an" – Kompakter Chip- & Such-Picker === */
-    #createSelectedChips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      max-height: 86px;
-      overflow-y: auto;
-      margin-bottom: 8px;
-    }
-
-    .selected-emp-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 4px 6px 4px 9px;
-      border-radius: 999px;
-      background: #fff;
-      border: 1px solid rgba(0, 113, 227, .28);
-      color: #1d1d1f;
-      font-size: 11.5px;
-      font-weight: 550;
-      line-height: 1.2;
-      max-width: 100%;
-    }
-
-    .selected-emp-chip .chip-name {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 180px;
-    }
-
-    #appScreen .selected-emp-chip button.chip-remove {
-      width: 17px;
-      height: 17px;
-      padding: 0 !important;
-      border: none !important;
-      border-radius: 999px !important;
-      background: rgba(0, 0, 0, .06) !important;
-      color: #515154 !important;
-      font-size: 11px !important;
-      line-height: 1 !important;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-
-    #appScreen .selected-emp-chip button.chip-remove:hover {
-      background: rgba(201, 48, 44, .14) !important;
-      color: #c9302c !important;
-    }
-
-    .create-chips-empty {
-      font-size: 11.5px;
-      color: #c9302c;
-      padding: 2px 2px;
-    }
-
-    #appScreen button.create-picker-trigger {
-      width: 100%;
-      min-height: 38px !important;
-      height: 38px !important;
-      padding: 0 11px !important;
-      border-radius: 12px !important;
-      border: 1px solid #d2d2d7 !important;
-      background: #fff !important;
-      color: #6e6e73 !important;
-      font-size: 12.5px !important;
-      font-weight: 450 !important;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      transition: border-color .15s ease, color .15s ease;
-    }
-
-    #appScreen button.create-picker-trigger:hover,
-    #appScreen button.create-picker-trigger.is-open {
-      border-color: #0071e3 !important;
-      color: #1d1d1f !important;
-    }
-
-    #createAssigneePanel {
-      margin-top: 8px;
-      padding: 10px;
-      border: 1px solid #d2d2d7;
-      border-radius: 14px;
-      background: #fff;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, .06);
-    }
-
-    .create-dept-row:not(.hidden) {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      margin-bottom: 8px;
-    }
-
-    #appScreen .create-dept-row select.picker-dept-select {
-      flex: 1 1 auto;
-      max-width: none;
-    }
-
-    #appScreen button.add-dept-btn {
-      height: 36px !important;
-      padding: 0 10px !important;
-      border-radius: 10px !important;
-      border: 1px solid rgba(0, 113, 227, .3) !important;
-      background: rgba(0, 113, 227, .08) !important;
-      color: #0071e3 !important;
-      font-size: 11.5px !important;
-      font-weight: 600 !important;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-
-    #appScreen button.add-dept-btn:hover {
-      background: rgba(0, 113, 227, .15) !important;
-    }
-
-    .create-quick-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      margin: 8px 2px 6px;
-    }
-
-    #createAssigneeList {
-      max-height: 205px;
-      overflow-y: auto;
-      padding-right: 2px;
-    }
-
-    .create-picker-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-top: 8px;
-      padding-top: 8px;
-      border-top: 1px solid #ededf0;
-      font-size: 11.5px;
-      color: #6e6e73;
-    }
-
-    #appScreen button.picker-done-btn {
-      padding: 5px 12px !important;
-      border-radius: 999px !important;
-      background: #0071e3 !important;
-      color: #fff !important;
-      font-size: 12px !important;
-      font-weight: 600 !important;
-      border: none !important;
-    }
-
-    #appScreen button.picker-done-btn:hover {
-      background: #0077ed !important;
-    }
-
-    /* === Häkchen-Auswahl & Popover === */
-    #appScreen input[type="checkbox"].assignee-check {
-      appearance: auto !important;
-      -webkit-appearance: checkbox !important;
-      min-height: 16px !important;
-      height: 16px !important;
-      width: 16px !important;
-      padding: 0 !important;
-      margin: 0 !important;
-      border: none !important;
-      border-radius: 4px !important;
-      box-shadow: none !important;
-      background: transparent !important;
-      accent-color: #0071e3;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    #appScreen .assignee-item {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 8px;
-      border-radius: 9px;
-      cursor: pointer;
-      font-size: 12.5px !important;
-      font-weight: 500 !important;
-      color: #1d1d1f !important;
-      transition: background .14s ease;
-    }
-
-    #appScreen .assignee-item:hover {
-      background: #f5f5f7;
-    }
-
-    #appScreen .assignee-item.is-checked {
-      background: rgba(0, 113, 227, .06);
-    }
-
-    #appScreen .assignee-meta {
-      margin-left: auto;
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
-
-    #appScreen .assignee-role {
-      color: #86868b;
-      font-size: 10.5px;
-      font-weight: 500;
-    }
-
-    #appScreen .assignee-exists-tag {
-      font-size: 10px;
-      font-weight: 600;
-      color: #248a52;
-      background: rgba(36, 138, 82, .1);
-      padding: 2px 6px;
-      border-radius: 999px;
-    }
-
-    #appScreen .assignee-action-link {
-      background: none !important;
-      border: none !important;
-      padding: 0 !important;
-      font-size: 11px !important;
-      font-weight: 600 !important;
-      color: #0071e3 !important;
-      border-radius: 0 !important;
-      white-space: nowrap;
-    }
-
-    #appScreen .assignee-action-link:hover {
-      text-decoration: underline;
-    }
-
-    #appScreen .assignee-action-link.is-muted {
-      color: #6e6e73 !important;
-      font-weight: 500 !important;
-    }
-
-    #appScreen .assignee-popover-wrap {
-      position: relative;
-      display: inline-block;
-    }
-
-    #appScreen .assignee-trigger {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 3px 9px !important;
-      margin-left: 4px;
-      border-radius: 8px !important;
-      background: #f5f5f7 !important;
-      border: 1px solid #e5e5ea !important;
-      color: #1d1d1f !important;
-      font-size: 12px !important;
-      font-weight: 600 !important;
-      line-height: 1.3;
-    }
-
-    #appScreen .assignee-trigger:hover {
-      border-color: #0071e3 !important;
-      color: #0071e3 !important;
-    }
-
-    #appScreen .assignee-popover {
-      position: absolute;
-      left: 0;
-      top: calc(100% + 6px);
-      z-index: 60;
-      width: 300px;
-      background: #fff;
-      border: 1px solid #d2d2d7;
-      border-radius: 14px;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, .15);
-      padding: 10px;
-    }
-
-    #appScreen .assignee-popover .picker-dept-select {
-      width: 100% !important;
-      max-width: none;
-      margin-bottom: 6px;
-    }
-
-    #appScreen #taskList > div.card-popover-open {
-      position: relative;
-      z-index: 40;
-      opacity: 1 !important;
-    }
-
-    #appScreen .assignee-popover button.popover-save {
-      padding: 6px 13px !important;
-      border-radius: 999px !important;
-      background: #0071e3 !important;
-      color: #fff !important;
-      font-size: 12px !important;
-      font-weight: 600 !important;
-      border: none !important;
-    }
-
-    #appScreen .assignee-popover button.popover-save:hover:not(:disabled) {
-      background: #0077ed !important;
-    }
-
-    #appScreen .assignee-popover button.popover-save:disabled {
-      opacity: .6;
-      cursor: wait;
-    }
-
-    #appScreen .assignee-popover button.popover-cancel {
-      padding: 6px 12px !important;
-      border-radius: 999px !important;
-      background: #f5f5f7 !important;
-      color: #424245 !important;
-      font-size: 12px !important;
-      font-weight: 500 !important;
-      border: 1px solid #e5e5ea !important;
-    }
-
-    /* Dezent eingeblendete Statusmeldung (Toast) */
-    #portalToast {
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%) translateY(16px);
-      z-index: 100;
-      max-width: min(92vw, 520px);
-      padding: 11px 18px;
-      border-radius: 999px;
-      background: #1d1d1f;
-      color: #f5f5f7;
-      font-size: 13px;
-      font-weight: 500;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, .2);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity .22s ease, transform .22s ease;
-      text-align: center;
-    }
-
-    #portalToast.visible {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0);
-    }
-
-    #portalToast.error {
-      background: #c9302c;
-      color: #fff;
-    }
-
-    @media (max-width: 640px) {
-      #empFilterComboboxWrap {
-        max-width: none;
-      }
-
-      .emp-filter-meta {
-        width: 100%;
-        margin-left: 0;
-      }
-
-      #appScreen .assignee-popover {
-        left: auto;
-        right: 0;
-        width: 265px;
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="calendar.css" />
 </head>
 <body class="min-h-screen antialiased">
 
@@ -1019,1712 +122,410 @@
     </header>
 
     <main class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 flex-1">
-      <!-- KPI-Leiste -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
-          <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Gesamt</div>
-          <div id="kpiTotal" class="font-serif text-3xl font-medium mt-1">0</div>
-        </div>
-        <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
-          <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Offen / In Arbeit</div>
-          <div id="kpiOpen" class="font-serif text-3xl font-medium text-bronze mt-1">0</div>
-        </div>
-        <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
-          <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Vom Vorgesetzten</div>
-          <div id="kpiAssigned" class="font-serif text-3xl font-medium text-ink mt-1">0</div>
-        </div>
-        <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
-          <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Erledigt</div>
-          <div id="kpiDone" class="font-serif text-3xl font-medium text-sage mt-1">0</div>
+      <!-- Zentrale Reiter-Navigation (Kalender für alle; Mitarbeiter nur für Vorgesetzte) -->
+      <div id="portalViewNav" class="portal-view-nav mb-6">
+        <div class="view-tabs-bar" role="tablist" aria-label="Portalansicht">
+          <button type="button" id="tabViewMine" role="tab" aria-selected="true" onclick="setActiveView('mine')" class="portal-tab-btn active">
+            <span>Meine Aufgaben</span>
+            <span id="tabMineCount" class="tab-badge" title="Offene Aufgaben">0</span>
+          </button>
+          <button type="button" id="tabViewEmployees" role="tab" aria-selected="false" onclick="setActiveView('employees')" class="portal-tab-btn hidden">
+            <span>Mitarbeiter</span>
+            <span id="tabEmployeesCount" class="tab-badge" title="Offene Aufgaben">0</span>
+          </button>
+          <button type="button" id="tabViewCalendar" role="tab" aria-selected="false" onclick="setActiveView('calendar')" class="portal-tab-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="16" y1="2" x2="16" y2="6"></line>
+              <line x1="8" y1="2" x2="8" y2="6"></line>
+              <line x1="3" y1="10" x2="21" y2="10"></line>
+            </svg>
+            <span>Kalender</span>
+            <span id="tabCalendarCount" class="tab-badge" title="Offene Aufgaben mit Frist">0</span>
+          </button>
         </div>
       </div>
 
-      <div class="grid lg:grid-cols-3 gap-8 items-start">
-        <!-- Neue Aufgabe Formular -->
-        <div class="bg-sand/70 border border-sandBorder rounded-2xl p-6">
-          <h2 class="font-serif text-xl font-medium mb-1">Neue Aufgabe</h2>
-          <p id="taskFormHint" class="text-xs text-muted mb-5">Eigene Aufgabe festlegen</p>
+      <!-- ================= ANSICHT: AUFGABENLISTE ================= -->
+      <div id="tasksWorkspace">
+        <!-- KPI-Leiste -->
+        <div id="kpiGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+          <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Gesamt</div>
+            <div id="kpiTotal" class="font-serif text-3xl font-medium mt-1">0</div>
+          </div>
+          <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Offen / In Arbeit</div>
+            <div id="kpiOpen" class="font-serif text-3xl font-medium text-bronze mt-1">0</div>
+          </div>
+          <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Vom Vorgesetzten</div>
+            <div id="kpiAssigned" class="font-serif text-3xl font-medium text-ink mt-1">0</div>
+          </div>
+          <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
+            <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Erledigt</div>
+            <div id="kpiDone" class="font-serif text-3xl font-medium text-sage mt-1">0</div>
+          </div>
+        </div>
 
-          <form onsubmit="handleCreateTask(event)" class="space-y-4">
-            <div>
-              <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
-              <input id="taskTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm focus:outline-none focus:border-bronze" />
-            </div>
+        <div id="tasksLayout" class="grid lg:grid-cols-3 gap-8 items-start">
+          <!-- Neue Aufgabe Formular -->
+          <div id="createTaskCard" class="bg-sand/70 border border-sandBorder rounded-2xl p-6">
+            <h2 class="font-serif text-xl font-medium mb-1">Neue Aufgabe</h2>
+            <p id="taskFormHint" class="text-xs text-muted mb-5">Eigene Aufgabe festlegen</p>
 
-            <div>
-              <label class="block text-xs font-semibold text-muted mb-1">Beschreibung</label>
-              <div class="rich-editor rounded-xl border border-sandBorder bg-white overflow-hidden">
-                <!-- Formatierungs-Toolbar (Gmail-Stil) -->
-                <div class="rich-toolbar flex flex-wrap items-center gap-1 px-2 py-1.5 bg-[#f5f5f7] border-b border-sandBorder">
-                  <button type="button" onclick="formatDesc('bold')" title="Fett (Strg+B)" class="rich-btn"><b>B</b></button>
-                  <button type="button" onclick="formatDesc('italic')" title="Kursiv (Strg+I)" class="rich-btn"><i>I</i></button>
-                  <button type="button" onclick="formatDesc('underline')" title="Unterstrichen (Strg+U)" class="rich-btn"><u>U</u></button>
-                  <span class="w-px h-4 bg-black/10 mx-1"></span>
-                  <button type="button" onclick="formatDesc('insertUnorderedList')" title="Stichpunkte" class="rich-btn">• Liste</button>
-                  <button type="button" onclick="formatDesc('insertOrderedList')" title="Nummerierung" class="rich-btn">1. Liste</button>
-                  <span class="w-px h-4 bg-black/10 mx-1"></span>
-                  <button type="button" onclick="formatDesc('removeFormat')" title="Formatierung entfernen" class="rich-btn text-xs">✕</button>
-                </div>
-                <!-- Editierbares Beschreibungsfeld -->
-                <div id="taskDesc" contenteditable="true" data-placeholder="Details, Stückzahlen oder Hinweise..." class="rich-input px-3.5 py-2.5 text-sm outline-none"></div>
-              </div>
-            </div>
-
-            <!-- Nur für Vorgesetzte sichtbar: Kompakter Chip- & Such-Picker (skaliert für 100+ Mitarbeiter) -->
-            <div id="assigneeWrapper" class="hidden">
-              <div class="flex items-center justify-between gap-2 mb-1.5">
-                <label class="text-xs font-semibold text-muted">
-                  Zuweisen an <span id="assigneeCount" class="font-normal text-[#6e6e73]">(1)</span>
-                </label>
-                <div class="flex items-center gap-2.5">
-                  <button type="button" id="createChipsClearBtn" onclick="setCreateAssigneesMode('clear')" class="assignee-action-link is-muted hidden">Leeren</button>
-                  <button type="button" onclick="setCreateAssigneesMode('self')" class="assignee-action-link">Nur ich</button>
-                </div>
+            <form onsubmit="handleCreateTask(event)" class="space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
+                <input id="taskTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm focus:outline-none focus:border-bronze" />
               </div>
 
-              <div id="createSelectedChips"></div>
-
-              <button type="button" id="createPickerTrigger" onclick="toggleCreatePicker(event)" class="create-picker-trigger">
-                <span class="inline-flex items-center gap-2">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="8"></circle>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                  </svg>
-                  <span>Mitarbeiter suchen oder hinzufügen…</span>
-                </span>
-                <span style="font-size:10px;opacity:.65;">▾</span>
-              </button>
-
-              <div id="createAssigneePanel" class="hidden">
-                <div id="createDeptRow" class="create-dept-row hidden">
-                  <select id="createDeptSelect" onchange="onCreateDeptChange(this.value)" class="picker-dept-select" aria-label="Abteilung filtern"></select>
-                  <button type="button" id="createAddDeptBtn" onclick="addCreateSelectedDept()" class="add-dept-btn hidden">+ Abteilung</button>
+              <div>
+                <label class="block text-xs font-semibold text-muted mb-1">Beschreibung</label>
+                <div class="rich-editor rounded-xl border border-sandBorder bg-white overflow-hidden">
+                  <div class="rich-toolbar flex flex-wrap items-center gap-1 px-2 py-1.5 bg-[#f5f5f7] border-b border-sandBorder">
+                    <button type="button" onclick="formatDesc('bold')" title="Fett (Strg+B)" class="rich-btn"><b>B</b></button>
+                    <button type="button" onclick="formatDesc('italic')" title="Kursiv (Strg+I)" class="rich-btn"><i>I</i></button>
+                    <button type="button" onclick="formatDesc('underline')" title="Unterstrichen (Strg+U)" class="rich-btn"><u>U</u></button>
+                    <span class="w-px h-4 bg-black/10 mx-1"></span>
+                    <button type="button" onclick="formatDesc('insertUnorderedList')" title="Stichpunkte" class="rich-btn">• Liste</button>
+                    <button type="button" onclick="formatDesc('insertOrderedList')" title="Nummerierung" class="rich-btn">1. Liste</button>
+                    <span class="w-px h-4 bg-black/10 mx-1"></span>
+                    <button type="button" onclick="formatDesc('removeFormat')" title="Formatierung entfernen" class="rich-btn text-xs">✕</button>
+                  </div>
+                  <div id="taskDesc" contenteditable="true" data-placeholder="Details, Stückzahlen oder Hinweise..." class="rich-input px-3.5 py-2.5 text-sm outline-none"></div>
                 </div>
+              </div>
 
-                <div class="picker-search-wrap">
-                  <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="8"></circle>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                  </svg>
-                  <input id="createAssigneeSearch" type="text" autocomplete="off" placeholder="Name, E-Mail oder Abteilung…" oninput="onCreateSearchInput(this.value)" class="picker-search-input" />
-                  <button type="button" id="createSearchClearBtn" onclick="clearCreateSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
-                </div>
-
-                <div class="create-quick-bar">
-                  <span style="font-size:10.5px;color:#86868b;">Schnellauswahl:</span>
+              <!-- Nur für Vorgesetzte sichtbar -->
+              <div id="assigneeWrapper" class="hidden">
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <label class="text-xs font-semibold text-muted">
+                    Zuweisen an <span id="assigneeCount" class="font-normal text-[#6e6e73]">(1)</span>
+                  </label>
                   <div class="flex items-center gap-2.5">
-                    <button type="button" onclick="setCreateAssigneesMode('team')" class="assignee-action-link">Nur MA</button>
-                    <button type="button" onclick="setCreateAssigneesMode('all')" class="assignee-action-link">Alle</button>
+                    <button type="button" id="createChipsClearBtn" onclick="setCreateAssigneesMode('clear')" class="assignee-action-link is-muted hidden">Leeren</button>
+                    <button type="button" onclick="setCreateAssigneesMode('self')" class="assignee-action-link">Nur ich</button>
                   </div>
                 </div>
 
-                <div id="createAssigneeList"></div>
+                <div id="createSelectedChips"></div>
 
-                <div class="create-picker-footer">
-                  <span id="createPickerFooterCount">1 ausgewählt</span>
-                  <button type="button" onclick="closeCreatePicker()" class="picker-done-btn">Fertig</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-2 gap-3">
-              <div>
-                <label class="block text-xs font-semibold text-muted mb-1">Priorität</label>
-                <select id="taskPriority" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
-                  <option value="mittel">Mittel</option>
-                  <option value="hoch">Hoch</option>
-                  <option value="niedrig">Niedrig</option>
-                </select>
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-muted mb-1">Fällig bis</label>
-                <input id="taskDue" type="date" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
-              </div>
-            </div>
-
-            <button id="createTaskBtn" type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-sm">
-              Aufgabe speichern
-            </button>
-          </form>
-        </div>
-
-        <!-- Aufgabenliste -->
-        <div class="lg:col-span-2 space-y-4">
-          <div id="taskFilterBar">
-            <div class="task-filter-group">
-              <button type="button" onclick="setFilter('alle')" id="f-alle" class="filter-pill active">Alle</button>
-              <button type="button" onclick="setFilter('offen')" id="f-offen" class="filter-pill">Offen</button>
-              <button type="button" onclick="setFilter('vorgesetzter')" id="f-vorgesetzter" class="filter-pill">Vom Vorgesetzten</button>
-              <button type="button" onclick="setFilter('selbst')" id="f-selbst" class="filter-pill">Selbst festgelegt</button>
-              <button type="button" onclick="setFilter('erledigt')" id="f-erledigt" class="filter-pill">Erledigt</button>
-
-              <!-- Reiter direkt neben "Erledigt" (nur für Vorgesetzte sichtbar) -->
-              <div id="viewTabsWrapper" class="hidden">
-                <span class="view-tabs-divider" aria-hidden="true"></span>
-                <div class="view-tabs-bar" role="tablist" aria-label="Aufgabenansicht">
-                  <button type="button" id="tabViewMine" role="tab" aria-selected="true" onclick="setActiveView('mine')" class="portal-tab-btn active">
-                    <span>Meine Aufgaben</span>
-                    <span id="tabMineCount" class="tab-badge" title="Offene Aufgaben">0</span>
-                  </button>
-                  <button type="button" id="tabViewEmployees" role="tab" aria-selected="false" onclick="setActiveView('employees')" class="portal-tab-btn">
-                    <span>Mitarbeiter</span>
-                    <span id="tabEmployeesCount" class="tab-badge" title="Offene Aufgaben">0</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <button type="button" onclick="loadTasks({ force: true })" class="refresh-link-btn">
-              ↻ Aktualisieren
-            </button>
-          </div>
-
-          <!-- Skalierbare Mitarbeiter-Filterleiste (nur im Reiter "Mitarbeiter" sichtbar) -->
-          <div id="employeeFilterBar" class="hidden">
-            <div class="employee-filter-head">
-              <span class="employee-filter-label">Mitarbeiter filtern</span>
-              <span class="employee-filter-hint">Inkl. erledigtem Verlauf (auch über 24 Std.)</span>
-            </div>
-
-            <div class="emp-filter-controls">
-              <select id="empFilterDeptSelect" onchange="onEmpFilterDeptChange(this.value)" class="picker-dept-select hidden" aria-label="Nach Abteilung filtern"></select>
-
-              <div id="empFilterComboboxWrap">
-                <button type="button" id="empFilterTrigger" onclick="toggleEmpFilterDropdown(event)" class="emp-filter-trigger" aria-haspopup="listbox" aria-expanded="false">
-                  <span class="emp-trigger-left">
-                    <span id="empFilterTriggerDot" class="hidden" style="width:7px;height:7px;border-radius:999px;background:#0071e3;flex-shrink:0;"></span>
-                    <span id="empFilterTriggerLabel">Alle Mitarbeiter</span>
+                <button type="button" id="createPickerTrigger" onclick="toggleCreatePicker(event)" class="create-picker-trigger">
+                  <span class="inline-flex items-center gap-2">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="8"></circle>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <span>Mitarbeiter suchen oder hinzufügen…</span>
                   </span>
-                  <span class="emp-trigger-right">
-                    <span id="empFilterTriggerCount" class="emp-trigger-count">0</span>
-                    <span style="font-size:10px;opacity:.65;">▾</span>
-                  </span>
+                  <span class="picker-caret">▾</span>
                 </button>
 
-                <div id="empFilterDropdown" class="hidden" onclick="event.stopPropagation()">
+                <div id="createAssigneePanel" class="hidden">
+                  <div id="createDeptRow" class="create-dept-row hidden">
+                    <select id="createDeptSelect" onchange="onCreateDeptChange(this.value)" class="picker-dept-select" aria-label="Abteilung filtern"></select>
+                    <button type="button" id="createAddDeptBtn" onclick="addCreateSelectedDept()" class="add-dept-btn hidden">+ Abteilung</button>
+                  </div>
+
                   <div class="picker-search-wrap">
                     <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <circle cx="11" cy="11" r="8"></circle>
                       <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
-                    <input id="empFilterSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" oninput="onEmpFilterSearchInput(this.value)" class="picker-search-input" />
-                    <button type="button" id="empFilterSearchClearBtn" onclick="clearEmpFilterSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
+                    <input id="createAssigneeSearch" type="text" autocomplete="off" placeholder="Name, E-Mail oder Abteilung…" oninput="onCreateSearchInput(this.value)" class="picker-search-input" />
+                    <button type="button" id="createSearchClearBtn" onclick="clearCreateSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
                   </div>
 
-                  <div class="emp-dropdown-subbar">
-                    <label class="emp-only-open-label">
-                      <input type="checkbox" id="empFilterOnlyOpen" class="assignee-check" onchange="onEmpFilterOnlyOpenChange(this.checked)" />
-                      <span>Nur mit offenen Aufgaben</span>
-                    </label>
-                    <span style="font-size:10.5px;color:#86868b;">Offene zuerst</span>
+                  <div class="create-quick-bar">
+                    <span class="picker-hint">Schnellauswahl:</span>
+                    <div class="flex items-center gap-2.5">
+                      <button type="button" onclick="setCreateAssigneesMode('team')" class="assignee-action-link">Nur MA</button>
+                      <button type="button" onclick="setCreateAssigneesMode('all')" class="assignee-action-link">Alle</button>
+                    </div>
                   </div>
 
-                  <div id="empFilterList" role="listbox"></div>
+                  <div id="createAssigneeList"></div>
+
+                  <div class="create-picker-footer">
+                    <span id="createPickerFooterCount">1 ausgewählt</span>
+                    <button type="button" onclick="closeCreatePicker()" class="picker-done-btn">Fertig</button>
+                  </div>
                 </div>
               </div>
 
-              <button type="button" id="empFilterResetBtn" onclick="resetEmployeeFilters()" class="emp-filter-reset hidden">
-                × Zurücksetzen
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <label class="block text-xs font-semibold text-muted mb-1">Priorität</label>
+                  <select id="taskPriority" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
+                    <option value="mittel">Mittel</option>
+                    <option value="hoch">Hoch</option>
+                    <option value="niedrig">Niedrig</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-semibold text-muted mb-1">Fällig bis</label>
+                  <input id="taskDue" type="date" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+                </div>
+              </div>
+
+              <button id="createTaskBtn" type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-sm">
+                Aufgabe speichern
+              </button>
+            </form>
+          </div>
+
+          <!-- Aufgabenliste -->
+          <div class="lg:col-span-2 space-y-4">
+            <div id="taskFilterBar">
+              <div class="task-filter-group">
+                <button type="button" onclick="setFilter('alle')" id="f-alle" class="filter-pill active">Alle</button>
+                <button type="button" onclick="setFilter('offen')" id="f-offen" class="filter-pill">Offen</button>
+                <button type="button" onclick="setFilter('vorgesetzter')" id="f-vorgesetzter" class="filter-pill">Vom Vorgesetzten</button>
+                <button type="button" onclick="setFilter('selbst')" id="f-selbst" class="filter-pill">Selbst festgelegt</button>
+                <button type="button" onclick="setFilter('erledigt')" id="f-erledigt" class="filter-pill">Erledigt</button>
+              </div>
+
+              <button type="button" onclick="loadTasks({ force: true })" class="refresh-link-btn">
+                ↻ Aktualisieren
+              </button>
+            </div>
+
+            <!-- Mitarbeiter-Filterleiste (nur im Reiter "Mitarbeiter" sichtbar) -->
+            <div id="employeeFilterBar" class="hidden">
+              <div class="employee-filter-head">
+                <span class="employee-filter-label">Mitarbeiter filtern</span>
+                <span class="employee-filter-hint">Inkl. erledigtem Verlauf (auch über 24 Std.)</span>
+              </div>
+
+              <div class="emp-filter-controls">
+                <select id="empFilterDeptSelect" onchange="onEmpFilterDeptChange(this.value)" class="picker-dept-select hidden" aria-label="Nach Abteilung filtern"></select>
+
+                <div id="empFilterComboboxWrap">
+                  <button type="button" id="empFilterTrigger" onclick="toggleEmpFilterDropdown(event)" class="emp-filter-trigger" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="emp-trigger-left">
+                      <span id="empFilterTriggerDot" class="trigger-dot hidden"></span>
+                      <span id="empFilterTriggerLabel">Alle Mitarbeiter</span>
+                    </span>
+                    <span class="emp-trigger-right">
+                      <span id="empFilterTriggerCount" class="emp-trigger-count">0</span>
+                      <span class="picker-caret">▾</span>
+                    </span>
+                  </button>
+
+                  <div id="empFilterDropdown" class="hidden" onclick="event.stopPropagation()">
+                    <div class="picker-search-wrap">
+                      <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                      </svg>
+                      <input id="empFilterSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" oninput="onEmpFilterSearchInput(this.value)" class="picker-search-input" />
+                      <button type="button" id="empFilterSearchClearBtn" onclick="clearEmpFilterSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
+                    </div>
+
+                    <div class="emp-dropdown-subbar">
+                      <label class="emp-only-open-label">
+                        <input type="checkbox" id="empFilterOnlyOpen" class="assignee-check" onchange="onEmpFilterOnlyOpenChange(this.checked)" />
+                        <span>Nur mit offenen Aufgaben</span>
+                      </label>
+                      <span class="picker-hint">Offene zuerst</span>
+                    </div>
+
+                    <div id="empFilterList" role="listbox"></div>
+                  </div>
+                </div>
+
+                <button type="button" id="empFilterResetBtn" onclick="resetEmployeeFilters()" class="emp-filter-reset hidden">
+                  × Zurücksetzen
+                </button>
+
+                <span id="empFilterMeta" class="emp-filter-meta"></span>
+              </div>
+            </div>
+
+            <div id="taskList" class="space-y-3"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= ANSICHT: KALENDER ================= -->
+      <section id="calendarWorkspace" class="hidden" aria-label="Aufgabenkalender">
+        <div class="cal-card">
+          <!-- Obere Kalender-Toolbar -->
+          <div id="calToolbar" class="cal-toolbar">
+            <div class="cal-toolbar-left">
+              <button type="button" id="calAddBtn" onclick="openCalCreateModal()" class="cal-primary-btn">
+                + Aufgabe hinzufügen
               </button>
 
-              <span id="empFilterMeta" class="emp-filter-meta"></span>
+              <div class="cal-nav-group">
+                <button type="button" onclick="shiftCalendarPeriod(-1)" class="cal-icon-btn" aria-label="Vorheriger Zeitraum">‹</button>
+                <button type="button" onclick="goCalendarToday()" class="cal-today-btn">Heute</button>
+                <button type="button" onclick="shiftCalendarPeriod(1)" class="cal-icon-btn" aria-label="Nächster Zeitraum">›</button>
+              </div>
+
+              <h2 id="calPeriodLabel" class="cal-period-title"></h2>
+            </div>
+
+            <div class="cal-toolbar-right">
+              <div class="cal-nodate-wrap">
+                <button type="button" id="calNoDateBtn" onclick="toggleCalNoDatePopover(event)" class="cal-ghost-btn">
+                  Kein Datum (<span id="calNoDateCount">0</span>)
+                </button>
+                <div id="calNoDatePopover" class="cal-nodate-popover hidden" onclick="event.stopPropagation()">
+                  <div class="cal-nodate-head">Aufgaben ohne Frist</div>
+                  <div id="calNoDateList" class="cal-nodate-list"></div>
+                </div>
+              </div>
+
+              <div class="cal-mode-switch" role="group" aria-label="Kalenderzeitraum">
+                <button type="button" id="calModeWeek" onclick="setCalendarMode('week')" class="cal-mode-btn active">Woche</button>
+                <button type="button" id="calModeTwoWeeks" onclick="setCalendarMode('twoweeks')" class="cal-mode-btn">2 Wochen</button>
+                <button type="button" id="calModeMonth" onclick="setCalendarMode('month')" class="cal-mode-btn">Monat</button>
+              </div>
+
+              <button type="button" onclick="loadTasks({ force: true })" class="cal-ghost-btn" title="Kalender aktualisieren">
+                ↻
+              </button>
             </div>
           </div>
 
-          <div id="taskList" class="space-y-3"></div>
-        </div>
-      </div>
-    </main>
-  </div>
-
-  <!-- Toast-Meldung -->
-  <div id="portalToast" role="status" aria-live="polite"></div>
-
-  <script>
-    const MAX_PICKER_ROWS = 80;
-    const BULK_CONFIRM_THRESHOLD = 15;
-
-    const ALLOWED_DESC_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'br', 'p', 'div']);
-    const DROP_DESC_TAGS = new Set([
-      'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
-      'noscript', 'template', 'head', 'textarea', 'title', 'xmp', 'noembed', 'noframes', 'plaintext'
-    ]);
-
-    let currentUser = null;
-    let tasks = [];
-    let currentFilter = 'alle';
-    let activeView = 'mine'; // 'mine' | 'employees'
-    let selectedEmployeeId = 'alle'; // 'alle' | Mitarbeiter-ID (Number)
-    let selectedDeptFilter = 'alle'; // 'alle' | Abteilungsname | '__none__'
-
-    let allMitarbeiter = [];
-    let lastMitarbeiterSnapshot = '';
-
-    // Zustand für den "Zuweisen an"-Picker in "Neue Aufgabe"
-    let createSelectedIds = new Set();
-    let createPickerOpen = false;
-    let createSearch = '';
-    let createDeptFilter = 'alle';
-
-    // Zustand für das Mitarbeiter-Filter-Dropdown im Reiter "Mitarbeiter"
-    let empFilterDropdownOpen = false;
-    let empFilterSearch = '';
-    let empFilterOnlyOpen = false;
-    let lastEmployeeTasksCache = [];
-
-    // Zustand für das Zuweisungs-Popover auf einzelnen Aufgabenkarten
-    let openPopoverTaskId = null;
-    let popoverDraftIds = new Set();
-    let popoverSearch = '';
-    let popoverDeptFilter = 'alle';
-
-    let lastTasksSnapshot = '';
-    let isLoadingTasks = false;
-    let knownTaskIds = new Set();
-    let hasLoadedInitialTasks = false;
-    let isSavingReassign = false;
-    let toastTimer = null;
-
-    function getToken() {
-      return sessionStorage.getItem('becker_jwt');
-    }
-
-    function canAutoFocusSearch() {
-      return window.matchMedia && window.matchMedia('(pointer: fine)').matches;
-    }
-
-    function escapeHtml(str) {
-      return String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-    }
-
-    // Clientseitiger Allowlist-Sanitizer gegen Stored XSS (ergänzt den Server-Sanitizer)
-    function sanitizeRichHtmlClient(raw) {
-      if (raw == null || raw === '') return '';
-      const doc = new DOMParser().parseFromString(String(raw), 'text/html');
-
-      function walk(node) {
-        if (node.nodeType === Node.TEXT_NODE) {
-          return escapeHtml(node.nodeValue || '');
-        }
-        if (node.nodeType !== Node.ELEMENT_NODE) {
-          return '';
-        }
-        const tag = node.tagName.toLowerCase();
-        if (DROP_DESC_TAGS.has(tag)) {
-          return '';
-        }
-        let inner = '';
-        for (const child of node.childNodes) {
-          inner += walk(child);
-        }
-        if (tag === 'br') return '<br>';
-        if (ALLOWED_DESC_TAGS.has(tag)) return `<${tag}>${inner}</${tag}>`;
-        return inner;
-      }
-
-      let html = '';
-      for (const child of doc.body.childNodes) {
-        html += walk(child);
-      }
-      const textCheck = html
-        .replace(/<[^>]*>/g, '')
-        .replace(/&nbsp;/gi, ' ')
-        .replace(/\u00a0/g, ' ')
-        .trim();
-      return textCheck.length > 0 ? html : '';
-    }
-
-    function showToast(msg, isError = false) {
-      const el = document.getElementById('portalToast');
-      if (!el) return;
-      el.textContent = msg;
-      el.className = isError ? 'visible error' : 'visible';
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        el.className = '';
-      }, 4000);
-    }
-
-    function getDeptKey(abteilung) {
-      return abteilung && String(abteilung).trim() ? String(abteilung).trim() : '__none__';
-    }
-
-    function getDeptLabel(key) {
-      if (key === 'alle') return 'Alle Abteilungen';
-      return key === '__none__' ? 'Ohne Abteilung' : key;
-    }
-
-    function getInitials(vorname, nachname, fallbackName = '') {
-      const v = String(vorname || '').trim();
-      const n = String(nachname || '').trim();
-      if (v || n) return ((v[0] || '') + (n[0] || '')).toUpperCase();
-      const parts = String(fallbackName || '').trim().split(/\s+/).filter(Boolean);
-      if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-      return (parts[0]?.slice(0, 2) || '?').toUpperCase();
-    }
-
-    function matchesSearchTokens(query, haystack) {
-      const tokens = String(query || '').toLowerCase().trim().split(/\s+/).filter(Boolean);
-      if (tokens.length === 0) return true;
-      const lower = String(haystack || '').toLowerCase();
-      return tokens.every(tok => lower.includes(tok));
-    }
-
-    function getRealDepartments() {
-      const set = new Set();
-      allMitarbeiter.forEach(m => {
-        if (m.abteilung && String(m.abteilung).trim()) {
-          set.add(String(m.abteilung).trim());
-        }
-      });
-      return Array.from(set).sort((a, b) => a.localeCompare(b, 'de'));
-    }
-
-    function hasUnassignedEmployees(includeTasks = false) {
-      if (allMitarbeiter.some(m => !m.abteilung || !String(m.abteilung).trim())) return true;
-      if (includeTasks) {
-        const empMap = getMitarbeiterMap();
-        return tasks.some(t => {
-          const m = empMap.get(Number(t.empfaenger_id));
-          return !m || !m.abteilung || !String(m.abteilung).trim();
-        });
-      }
-      return false;
-    }
-
-    function getMitarbeiterMap() {
-      const map = new Map();
-      allMitarbeiter.forEach(m => map.set(Number(m.id), m));
-      return map;
-    }
-
-    function getMitarbeiterName(id) {
-      const found = allMitarbeiter.find(m => Number(m.id) === Number(id));
-      if (found) return `${found.vorname} ${found.nachname}`;
-      const fromTask = tasks.find(t => Number(t.empfaenger_id) === Number(id));
-      return fromTask ? fromTask.empfaenger_name : 'Mitarbeiter';
-    }
-
-    function fillDeptSelect(selectEl, currentValue, includeTasks = false) {
-      if (!selectEl) return false;
-      const realDepts = getRealDepartments();
-      if (realDepts.length === 0) {
-        selectEl.classList.add('hidden');
-        return false;
-      }
-
-      const options = ['alle', ...realDepts];
-      if (hasUnassignedEmployees(includeTasks)) options.push('__none__');
-
-      selectEl.innerHTML = options.map(key => `
-        <option value="${escapeHtml(key)}" ${key === currentValue ? 'selected' : ''}>${escapeHtml(getDeptLabel(key))}</option>
-      `).join('');
-      selectEl.classList.remove('hidden');
-      return true;
-    }
-
-    function getVisibleTasks() {
-      return tasks.filter(t => {
-        if (currentUser.rolle !== 'vorgesetzter' && t.status === 'erledigt' && t.erledigt_am) {
-          const erledigtVorMs = Date.now() - new Date(t.erledigt_am).getTime();
-          if (erledigtVorMs > 24 * 60 * 60 * 1000) return false;
-        }
-        return true;
-      });
-    }
-
-    async function apiFetch(url, options = {}) {
-      const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-      const token = getToken();
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      const res = await fetch(url, { ...options, headers });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        if (res.status === 401 && token) logout();
-        throw new Error(data.error || 'Anfrage fehlgeschlagen');
-      }
-      return data;
-    }
-
-    function switchAuthTab(tab) {
-      document.getElementById('authError').classList.add('hidden');
-      const isLogin = tab === 'login';
-      document.getElementById('loginForm').classList.toggle('hidden', !isLogin);
-      document.getElementById('registerForm').classList.toggle('hidden', isLogin);
-      document.getElementById('tabLoginBtn').className = isLogin
-        ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm'
-        : 'px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink';
-      document.getElementById('tabRegisterBtn').className = !isLogin
-        ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm'
-        : 'px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink';
-    }
-
-    function showAuthError(msg) {
-      const el = document.getElementById('authError');
-      el.textContent = msg;
-      el.classList.remove('hidden');
-    }
-
-    async function handleLogin(e) {
-      e.preventDefault();
-      await submitLogin(
-        document.getElementById('loginEmail').value,
-        document.getElementById('loginPassword').value
-      );
-    }
-
-    async function submitLogin(email, passwort) {
-      try {
-        document.getElementById('authError').classList.add('hidden');
-        const data = await apiFetch('/api/login', {
-          method: 'POST',
-          body: JSON.stringify({ email, passwort })
-        });
-        sessionStorage.setItem('becker_jwt', data.token);
-        sessionStorage.setItem('becker_user', JSON.stringify(data.user));
-        await enterPortal(data.user);
-      } catch (err) {
-        showAuthError(err.message);
-      }
-    }
-
-    async function handleRegister(e) {
-      e.preventDefault();
-      try {
-        document.getElementById('authError').classList.add('hidden');
-        const data = await apiFetch('/api/register', {
-          method: 'POST',
-          body: JSON.stringify({
-            vorname: document.getElementById('regVorname').value,
-            nachname: document.getElementById('regNachname').value,
-            email: document.getElementById('regEmail').value,
-            abteilung_id: document.getElementById('regAbteilung').value || null,
-            passwort: document.getElementById('regPassword').value
-          })
-        });
-        sessionStorage.setItem('becker_jwt', data.token);
-        sessionStorage.setItem('becker_user', JSON.stringify(data.user));
-        await enterPortal(data.user);
-      } catch (err) {
-        showAuthError(err.message);
-      }
-    }
-
-    function logout() {
-      sessionStorage.removeItem('becker_jwt');
-      sessionStorage.removeItem('becker_user');
-      currentUser = null;
-      tasks = [];
-      allMitarbeiter = [];
-      lastMitarbeiterSnapshot = '';
-      activeView = 'mine';
-      selectedEmployeeId = 'alle';
-      selectedDeptFilter = 'alle';
-      createSelectedIds = new Set();
-      createPickerOpen = false;
-      createSearch = '';
-      createDeptFilter = 'alle';
-      empFilterDropdownOpen = false;
-      empFilterSearch = '';
-      empFilterOnlyOpen = false;
-      lastEmployeeTasksCache = [];
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      popoverSearch = '';
-      popoverDeptFilter = 'alle';
-      lastTasksSnapshot = '';
-      isLoadingTasks = false;
-      knownTaskIds = new Set();
-      hasLoadedInitialTasks = false;
-      isSavingReassign = false;
-      document.getElementById('appScreen').classList.add('hidden');
-      document.getElementById('viewTabsWrapper').classList.add('hidden');
-      document.getElementById('employeeFilterBar').classList.add('hidden');
-      document.getElementById('authScreen').classList.remove('hidden');
-    }
-
-    // =========================================================================
-    // "NEUE AUFGABE" -> KOMPAKTER CHIP- & SUCH-PICKER
-    // =========================================================================
-    function syncCreateDeptUI() {
-      const deptRow = document.getElementById('createDeptRow');
-      const deptSel = document.getElementById('createDeptSelect');
-      const addDeptBtn = document.getElementById('createAddDeptBtn');
-      const hasDepts = fillDeptSelect(deptSel, createDeptFilter, false);
-
-      if (!hasDepts) {
-        createDeptFilter = 'alle';
-        deptRow.classList.add('hidden');
-        addDeptBtn.classList.add('hidden');
-        return;
-      }
-
-      deptRow.classList.remove('hidden');
-      if (createDeptFilter !== 'alle') {
-        const count = allMitarbeiter.filter(m => getDeptKey(m.abteilung) === createDeptFilter).length;
-        addDeptBtn.textContent = `+ Abteilung (${count})`;
-        addDeptBtn.classList.remove('hidden');
-      } else {
-        addDeptBtn.classList.add('hidden');
-      }
-    }
-
-    function renderCreateChips() {
-      const chipsEl = document.getElementById('createSelectedChips');
-      const countEl = document.getElementById('assigneeCount');
-      const footerCount = document.getElementById('createPickerFooterCount');
-      const clearBtn = document.getElementById('createChipsClearBtn');
-      if (!chipsEl || !currentUser) return;
-
-      const ids = Array.from(createSelectedIds).filter(id =>
-        allMitarbeiter.some(m => Number(m.id) === Number(id))
-      );
-      createSelectedIds = new Set(ids.map(Number));
-
-      const count = createSelectedIds.size;
-      if (countEl) countEl.textContent = `(${count})`;
-      if (footerCount) footerCount.textContent = `${count} ausgewählt`;
-      if (clearBtn) clearBtn.classList.toggle('hidden', count === 0 || (count === 1 && createSelectedIds.has(Number(currentUser.id))));
-
-      if (count === 0) {
-        chipsEl.innerHTML = `<span class="create-chips-empty">Bitte mindestens eine Person auswählen.</span>`;
-        return;
-      }
-
-      const empMap = getMitarbeiterMap();
-      chipsEl.innerHTML = Array.from(createSelectedIds).map(id => {
-        const m = empMap.get(Number(id));
-        if (!m) return '';
-        return `
-          <span class="selected-emp-chip">
-            <span class="chip-name">${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}</span>
-            <button type="button" class="chip-remove" onclick="removeCreateAssignee(${Number(m.id)}, event)" title="Entfernen">×</button>
-          </span>
-        `;
-      }).join('');
-    }
-
-    function renderCreatePickerList() {
-      const listEl = document.getElementById('createAssigneeList');
-      if (!listEl || !currentUser) return;
-
-      const selfId = Number(currentUser.id);
-      const matches = allMitarbeiter.filter(m => {
-        if (createDeptFilter !== 'alle' && getDeptKey(m.abteilung) !== createDeptFilter) return false;
-        const hay = `${m.vorname} ${m.nachname} ${m.email || ''} ${m.abteilung || ''}`;
-        return matchesSearchTokens(createSearch, hay);
-      });
-
-      matches.sort((a, b) => {
-        const aSelf = Number(a.id) === selfId ? 0 : 1;
-        const bSelf = Number(b.id) === selfId ? 0 : 1;
-        if (aSelf !== bSelf) return aSelf - bSelf;
-        return `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de');
-      });
-
-      if (matches.length === 0) {
-        listEl.innerHTML = `<div class="picker-empty">Keine Mitarbeiter gefunden.</div>`;
-        return;
-      }
-
-      const visible = matches.slice(0, MAX_PICKER_ROWS);
-      const rowsHtml = visible.map(m => {
-        const idNum = Number(m.id);
-        const isChecked = createSelectedIds.has(idNum);
-        const subText = [
-          m.abteilung || '',
-          idNum === selfId ? 'Du' : ''
-        ].filter(Boolean).join(' · ');
-        return `
-          <label class="assignee-item ${isChecked ? 'is-checked' : ''}" data-emp-row="${idNum}">
-            <input type="checkbox" class="assignee-check" value="${idNum}"
-              ${isChecked ? 'checked' : ''}
-              onchange="toggleCreateAssignee(${idNum}, this.checked, this)" />
-            <span class="emp-avatar ${isChecked ? 'is-selected' : ''}">${escapeHtml(getInitials(m.vorname, m.nachname))}</span>
-            <span class="emp-row-text">
-              <span class="emp-row-name">${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}</span>
-              ${subText ? `<span class="emp-row-sub">${escapeHtml(subText)}</span>` : ''}
-            </span>
-            <span class="assignee-meta">
-              <span class="assignee-role">${m.rolle === 'vorgesetzter' ? 'Vorges.' : 'MA'}</span>
-            </span>
-          </label>
-        `;
-      }).join('');
-
-      const truncNote = matches.length > MAX_PICKER_ROWS
-        ? `<div class="picker-trunc-note">Zeige ${MAX_PICKER_ROWS} von ${matches.length} – bitte über die Suche weiter eingrenzen.</div>`
-        : '';
-
-      listEl.innerHTML = rowsHtml + truncNote;
-    }
-
-    function toggleCreatePicker(event) {
-      if (event) event.stopPropagation();
-      createPickerOpen = !createPickerOpen;
-      const panel = document.getElementById('createAssigneePanel');
-      const trigger = document.getElementById('createPickerTrigger');
-      panel.classList.toggle('hidden', !createPickerOpen);
-      trigger.classList.toggle('is-open', createPickerOpen);
-
-      if (createPickerOpen) {
-        syncCreateDeptUI();
-        renderCreatePickerList();
-        if (canAutoFocusSearch()) {
-          setTimeout(() => document.getElementById('createAssigneeSearch')?.focus(), 10);
-        }
-      }
-    }
-
-    function closeCreatePicker() {
-      createPickerOpen = false;
-      document.getElementById('createAssigneePanel')?.classList.add('hidden');
-      document.getElementById('createPickerTrigger')?.classList.remove('is-open');
-    }
-
-    function onCreateSearchInput(val) {
-      createSearch = val;
-      document.getElementById('createSearchClearBtn')?.classList.toggle('hidden', !val);
-      renderCreatePickerList();
-    }
-
-    function clearCreateSearch() {
-      createSearch = '';
-      const input = document.getElementById('createAssigneeSearch');
-      if (input) {
-        input.value = '';
-        input.focus();
-      }
-      document.getElementById('createSearchClearBtn')?.classList.add('hidden');
-      renderCreatePickerList();
-    }
-
-    function onCreateDeptChange(val) {
-      createDeptFilter = val || 'alle';
-      syncCreateDeptUI();
-      renderCreatePickerList();
-    }
-
-    function addCreateSelectedDept() {
-      if (createDeptFilter === 'alle') return;
-      const targets = allMitarbeiter
-        .filter(m => getDeptKey(m.abteilung) === createDeptFilter)
-        .map(m => Number(m.id));
-      const newAdditions = targets.filter(id => !createSelectedIds.has(id));
-      if (newAdditions.length === 0) {
-        showToast('Alle Personen dieser Abteilung sind bereits ausgewählt.');
-        return;
-      }
-      if (newAdditions.length > BULK_CONFIRM_THRESHOLD &&
-          !confirm(`Wirklich ${newAdditions.length} weitere Personen aus „${getDeptLabel(createDeptFilter)}“ hinzufügen?`)) {
-        return;
-      }
-      newAdditions.forEach(id => createSelectedIds.add(id));
-      renderCreateChips();
-      renderCreatePickerList();
-    }
-
-    function toggleCreateAssignee(empId, checked, checkboxEl) {
-      const idNum = Number(empId);
-      if (checked) createSelectedIds.add(idNum);
-      else createSelectedIds.delete(idNum);
-
-      const row = checkboxEl?.closest('label');
-      if (row) {
-        row.classList.toggle('is-checked', checked);
-        row.querySelector('.emp-avatar')?.classList.toggle('is-selected', checked);
-      }
-      renderCreateChips();
-    }
-
-    function removeCreateAssignee(empId, event) {
-      if (event) event.stopPropagation();
-      createSelectedIds.delete(Number(empId));
-      renderCreateChips();
-      if (createPickerOpen) renderCreatePickerList();
-    }
-
-    function setCreateAssigneesMode(mode) {
-      if (!currentUser) return;
-      const selfId = Number(currentUser.id);
-      if (mode === 'clear') {
-        createSelectedIds = new Set();
-      } else if (mode === 'self') {
-        createSelectedIds = new Set([selfId]);
-      } else if (mode === 'team') {
-        const targets = allMitarbeiter
-          .filter(m => Number(m.id) !== selfId && (createDeptFilter === 'alle' || getDeptKey(m.abteilung) === createDeptFilter))
-          .map(m => Number(m.id));
-        if (targets.length > BULK_CONFIRM_THRESHOLD &&
-            !confirm(`Aufgabe wirklich an alle ${targets.length} Mitarbeiter zuweisen?`)) {
-          return;
-        }
-        createSelectedIds = new Set(targets);
-      } else if (mode === 'all') {
-        const targets = allMitarbeiter
-          .filter(m => createDeptFilter === 'alle' || getDeptKey(m.abteilung) === createDeptFilter)
-          .map(m => Number(m.id));
-        if (targets.length > BULK_CONFIRM_THRESHOLD &&
-            !confirm(`Aufgabe wirklich an alle ${targets.length} Personen zuweisen?`)) {
-          return;
-        }
-        createSelectedIds = new Set(targets);
-      }
-      renderCreateChips();
-      if (createPickerOpen) renderCreatePickerList();
-    }
-
-    async function refreshMitarbeiter() {
-      if (!currentUser || currentUser.rolle !== 'vorgesetzter') return false;
-      const fresh = await apiFetch('/api/mitarbeiter');
-      const snap = JSON.stringify(fresh);
-      if (snap === lastMitarbeiterSnapshot) return false;
-      allMitarbeiter = fresh;
-      lastMitarbeiterSnapshot = snap;
-      return true;
-    }
-
-    // =========================================================================
-    // REITER "MEINE AUFGABEN" | "MITARBEITER" + DURCHSUCHBARER FILTER
-    // =========================================================================
-    function updateViewTabsUI() {
-      if (!currentUser || currentUser.rolle !== 'vorgesetzter') return;
-      const isMine = activeView === 'mine';
-      const mineBtn = document.getElementById('tabViewMine');
-      const empBtn = document.getElementById('tabViewEmployees');
-      mineBtn.classList.toggle('active', isMine);
-      mineBtn.setAttribute('aria-selected', String(isMine));
-      empBtn.classList.toggle('active', !isMine);
-      empBtn.setAttribute('aria-selected', String(!isMine));
-      document.getElementById('employeeFilterBar').classList.toggle('hidden', isMine);
-      if (isMine) closeEmpFilterDropdown();
-    }
-
-    function setActiveView(view) {
-      if (!currentUser || currentUser.rolle !== 'vorgesetzter') return;
-      activeView = view === 'employees' ? 'employees' : 'mine';
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      updateViewTabsUI();
-      renderTasks();
-
-      if (activeView === 'employees') {
-        refreshMitarbeiter()
-          .then(changed => {
-            if (changed && currentUser) {
-              renderCreateChips();
-              syncCreateDeptUI();
-              if (createPickerOpen) renderCreatePickerList();
-              if (openPopoverTaskId === null) renderTasks();
-            }
-          })
-          .catch(() => {});
-      }
-    }
-
-    function buildEmployeeDirectory(employeeTasks) {
-      const empMap = new Map();
-      const selfId = Number(currentUser.id);
-
-      allMitarbeiter.forEach(m => {
-        const idNum = Number(m.id);
-        if (idNum !== selfId) {
-          empMap.set(idNum, {
-            id: idNum,
-            vorname: m.vorname,
-            nachname: m.nachname,
-            name: `${m.vorname} ${m.nachname}`,
-            email: m.email || '',
-            abteilung: m.abteilung || '',
-            deptKey: getDeptKey(m.abteilung),
-            isBoss: m.rolle === 'vorgesetzter',
-            total: 0,
-            open: 0
-          });
-        }
-      });
-
-      employeeTasks.forEach(t => {
-        const idNum = Number(t.empfaenger_id);
-        if (!empMap.has(idNum)) {
-          empMap.set(idNum, {
-            id: idNum,
-            vorname: '',
-            nachname: '',
-            name: t.empfaenger_name || `ID ${idNum}`,
-            email: '',
-            abteilung: '',
-            deptKey: '__none__',
-            isBoss: false,
-            total: 0,
-            open: 0
-          });
-        }
-        const entry = empMap.get(idNum);
-        entry.total += 1;
-        if (t.status !== 'erledigt') entry.open += 1;
-      });
-
-      return empMap;
-    }
-
-    function renderEmployeeFilterControls(employeeTasks) {
-      lastEmployeeTasksCache = employeeTasks;
-      const empMap = buildEmployeeDirectory(employeeTasks);
-
-      const deptSel = document.getElementById('empFilterDeptSelect');
-      const hasRealDepts = fillDeptSelect(deptSel, selectedDeptFilter, true);
-      if (!hasRealDepts) {
-        selectedDeptFilter = 'alle';
-      }
-
-      if (selectedEmployeeId !== 'alle') {
-        const sel = empMap.get(Number(selectedEmployeeId));
-        if (!sel || (selectedDeptFilter !== 'alle' && sel.deptKey !== selectedDeptFilter)) {
-          selectedEmployeeId = 'alle';
-        }
-      }
-
-      const deptTasks = selectedDeptFilter === 'alle'
-        ? employeeTasks
-        : employeeTasks.filter(t => empMap.get(Number(t.empfaenger_id))?.deptKey === selectedDeptFilter);
-
-      const scopedTasks = selectedEmployeeId === 'alle'
-        ? deptTasks
-        : deptTasks.filter(t => Number(t.empfaenger_id) === Number(selectedEmployeeId));
-
-      const trigger = document.getElementById('empFilterTrigger');
-      const triggerLabel = document.getElementById('empFilterTriggerLabel');
-      const triggerCount = document.getElementById('empFilterTriggerCount');
-      const triggerDot = document.getElementById('empFilterTriggerDot');
-      const resetBtn = document.getElementById('empFilterResetBtn');
-      const metaEl = document.getElementById('empFilterMeta');
-
-      if (selectedEmployeeId !== 'alle') {
-        const sel = empMap.get(Number(selectedEmployeeId));
-        trigger.classList.add('has-selection');
-        triggerLabel.textContent = sel ? sel.name : getMitarbeiterName(selectedEmployeeId);
-        triggerCount.textContent = sel ? sel.open : scopedTasks.filter(t => t.status !== 'erledigt').length;
-        triggerDot.classList.toggle('hidden', !(sel && sel.open > 0));
-      } else {
-        trigger.classList.remove('has-selection');
-        triggerLabel.textContent = selectedDeptFilter === 'alle'
-          ? 'Alle Mitarbeiter'
-          : `Alle · ${getDeptLabel(selectedDeptFilter)}`;
-        const openDept = deptTasks.filter(t => t.status !== 'erledigt').length;
-        triggerCount.textContent = openDept;
-        triggerDot.classList.toggle('hidden', openDept === 0);
-      }
-
-      const isFiltered = selectedEmployeeId !== 'alle' || selectedDeptFilter !== 'alle';
-      resetBtn.classList.toggle('hidden', !isFiltered);
-
-      const uniquePeopleWithTasks = new Set(scopedTasks.map(t => Number(t.empfaenger_id))).size;
-      const taskWord = scopedTasks.length === 1 ? 'Aufgabe' : 'Aufgaben';
-      const personWord = uniquePeopleWithTasks === 1 ? 'Person' : 'Personen';
-      metaEl.textContent = selectedEmployeeId === 'alle'
-        ? `${scopedTasks.length} ${taskWord} · ${uniquePeopleWithTasks} ${personWord}`
-        : `${scopedTasks.length} ${taskWord}`;
-
-      if (empFilterDropdownOpen) {
-        renderEmpFilterDropdownList(empMap, deptTasks);
-      }
-    }
-
-    function renderEmpFilterDropdownList(empMap = null, deptTasks = null) {
-      const listEl = document.getElementById('empFilterList');
-      if (!listEl) return;
-
-      const map = empMap || buildEmployeeDirectory(lastEmployeeTasksCache);
-      const tasksInDept = deptTasks || (selectedDeptFilter === 'alle'
-        ? lastEmployeeTasksCache
-        : lastEmployeeTasksCache.filter(t => map.get(Number(t.empfaenger_id))?.deptKey === selectedDeptFilter));
-
-      const openAll = tasksInDept.filter(t => t.status !== 'erledigt').length;
-      const totalAll = tasksInDept.length;
-      const allLabel = selectedDeptFilter === 'alle'
-        ? 'Alle Mitarbeiter'
-        : `Alle in ${getDeptLabel(selectedDeptFilter)}`;
-
-      let entries = Array.from(map.values()).filter(emp => {
-        if (selectedDeptFilter !== 'alle' && emp.deptKey !== selectedDeptFilter) return false;
-        if (empFilterOnlyOpen && emp.open === 0) return false;
-        const hay = `${emp.name} ${emp.email} ${emp.abteilung}`;
-        return matchesSearchTokens(empFilterSearch, hay);
-      });
-
-      entries.sort((a, b) => {
-        if ((b.open > 0) !== (a.open > 0)) return b.open - a.open;
-        if (b.open !== a.open) return b.open - a.open;
-        if ((b.total > 0) !== (a.total > 0)) return b.total - a.total;
-        return a.name.localeCompare(b.name, 'de');
-      });
-
-      const showAllRow = !empFilterSearch.trim() && !empFilterOnlyOpen;
-      const allRowHtml = showAllRow ? `
-        <button type="button" onclick="selectEmployeeFilter('alle')" class="emp-filter-option ${selectedEmployeeId === 'alle' ? 'active' : ''}" role="option" aria-selected="${selectedEmployeeId === 'alle'}">
-          <span class="emp-avatar ${selectedEmployeeId === 'alle' ? 'is-selected' : ''}">★</span>
-          <span class="emp-row-text">
-            <span class="emp-row-name">${escapeHtml(allLabel)}</span>
-            <span class="emp-row-sub">${totalAll} gesamt</span>
-          </span>
-          <span class="emp-opt-stat ${openAll > 0 ? 'has-open' : ''}">${openAll} offen</span>
-        </button>
-      ` : '';
-
-      const visibleEntries = entries.slice(0, MAX_PICKER_ROWS);
-      const personRowsHtml = visibleEntries.map(emp => {
-        const isActive = Number(selectedEmployeeId) === emp.id;
-        const sub = [emp.abteilung || '', emp.isBoss ? 'Vorges.' : ''].filter(Boolean).join(' · ');
-        let statText = '0';
-        if (emp.open > 0) statText = `${emp.open} offen`;
-        else if (emp.total > 0) statText = `${emp.total} erl.`;
-
-        return `
-          <button type="button" onclick="selectEmployeeFilter(${emp.id})" class="emp-filter-option ${isActive ? 'active' : ''}" role="option" aria-selected="${isActive}">
-            <span class="emp-avatar ${isActive ? 'is-selected' : ''}">${escapeHtml(getInitials(emp.vorname, emp.nachname, emp.name))}</span>
-            <span class="emp-row-text">
-              <span class="emp-row-name">${escapeHtml(emp.name)}</span>
-              ${sub ? `<span class="emp-row-sub">${escapeHtml(sub)}</span>` : ''}
-            </span>
-            <span class="emp-opt-stat ${emp.open > 0 ? 'has-open' : ''}">${statText}</span>
-          </button>
-        `;
-      }).join('');
-
-      const emptyHtml = (!showAllRow && visibleEntries.length === 0)
-        ? `<div class="picker-empty">Keine passenden Mitarbeiter gefunden.</div>`
-        : '';
-
-      const truncHtml = entries.length > MAX_PICKER_ROWS
-        ? `<div class="picker-trunc-note">Zeige ${MAX_PICKER_ROWS} von ${entries.length} – bitte über die Suche eingrenzen.</div>`
-        : '';
-
-      listEl.innerHTML = allRowHtml + personRowsHtml + emptyHtml + truncHtml;
-    }
-
-    function toggleEmpFilterDropdown(event) {
-      if (event) event.stopPropagation();
-      empFilterDropdownOpen = !empFilterDropdownOpen;
-      const dd = document.getElementById('empFilterDropdown');
-      const trig = document.getElementById('empFilterTrigger');
-      dd.classList.toggle('hidden', !empFilterDropdownOpen);
-      trig.setAttribute('aria-expanded', String(empFilterDropdownOpen));
-
-      if (empFilterDropdownOpen) {
-        renderEmpFilterDropdownList();
-        if (canAutoFocusSearch()) {
-          setTimeout(() => document.getElementById('empFilterSearch')?.focus(), 10);
-        }
-      }
-    }
-
-    function closeEmpFilterDropdown() {
-      empFilterDropdownOpen = false;
-      const dd = document.getElementById('empFilterDropdown');
-      const trig = document.getElementById('empFilterTrigger');
-      if (dd) dd.classList.add('hidden');
-      if (trig) trig.setAttribute('aria-expanded', 'false');
-    }
-
-    function onEmpFilterSearchInput(val) {
-      empFilterSearch = val;
-      document.getElementById('empFilterSearchClearBtn')?.classList.toggle('hidden', !val);
-      renderEmpFilterDropdownList();
-    }
-
-    function clearEmpFilterSearch() {
-      empFilterSearch = '';
-      const input = document.getElementById('empFilterSearch');
-      if (input) {
-        input.value = '';
-        input.focus();
-      }
-      document.getElementById('empFilterSearchClearBtn')?.classList.add('hidden');
-      renderEmpFilterDropdownList();
-    }
-
-    function onEmpFilterOnlyOpenChange(checked) {
-      empFilterOnlyOpen = checked;
-      renderEmpFilterDropdownList();
-    }
-
-    function onEmpFilterDeptChange(val) {
-      selectedDeptFilter = val || 'alle';
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      renderTasks();
-    }
-
-    function selectEmployeeFilter(empId) {
-      selectedEmployeeId = empId === 'alle' ? 'alle' : Number(empId);
-      closeEmpFilterDropdown();
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      renderTasks();
-    }
-
-    function resetEmployeeFilters() {
-      selectedDeptFilter = 'alle';
-      selectedEmployeeId = 'alle';
-      empFilterSearch = '';
-      empFilterOnlyOpen = false;
-      const sInput = document.getElementById('empFilterSearch');
-      if (sInput) sInput.value = '';
-      document.getElementById('empFilterSearchClearBtn')?.classList.add('hidden');
-      const openCb = document.getElementById('empFilterOnlyOpen');
-      if (openCb) openCb.checked = false;
-      closeEmpFilterDropdown();
-      renderTasks();
-    }
-
-    // =========================================================================
-    // PORTAL-START & AUFGABEN-LOGIK
-    // =========================================================================
-    async function enterPortal(user) {
-      currentUser = user;
-      activeView = 'mine';
-      selectedEmployeeId = 'alle';
-      selectedDeptFilter = 'alle';
-      createSelectedIds = new Set([Number(user.id)]);
-      createPickerOpen = false;
-      createSearch = '';
-      createDeptFilter = 'alle';
-      empFilterDropdownOpen = false;
-      empFilterSearch = '';
-      empFilterOnlyOpen = false;
-      lastTasksSnapshot = '';
-      lastMitarbeiterSnapshot = '';
-      knownTaskIds = new Set();
-      hasLoadedInitialTasks = false;
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      popoverSearch = '';
-      popoverDeptFilter = 'alle';
-
-      document.getElementById('authScreen').classList.add('hidden');
-      document.getElementById('appScreen').classList.remove('hidden');
-
-      const rolleLabel = user.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in';
-      document.getElementById('currentUserName').textContent = `${user.vorname} ${user.nachname}`;
-      document.getElementById('currentUserMeta').textContent = `${rolleLabel}${user.abteilung ? ' · ' + user.abteilung : ''}`;
-
-      const assigneeWrap = document.getElementById('assigneeWrapper');
-      const tabsWrap = document.getElementById('viewTabsWrapper');
-
-      if (user.rolle === 'vorgesetzter') {
-        tabsWrap.classList.remove('hidden');
-        assigneeWrap.classList.remove('hidden');
-        document.getElementById('taskFormHint').textContent = 'Für sich selbst oder mehrere Mitarbeiter erstellen';
-        await refreshMitarbeiter();
-        renderCreateChips();
-        syncCreateDeptUI();
-        closeCreatePicker();
-        updateViewTabsUI();
-      } else {
-        tabsWrap.classList.add('hidden');
-        document.getElementById('employeeFilterBar').classList.add('hidden');
-        assigneeWrap.classList.add('hidden');
-        allMitarbeiter = [];
-        document.getElementById('taskFormHint').textContent = 'Eigene Aufgabe festlegen';
-      }
-
-      await loadTasks({ force: true });
-    }
-
-    async function loadTasks({ silent = false, force = false } = {}) {
-      if (!currentUser || isLoadingTasks) return;
-      if (silent && (openPopoverTaskId !== null || isSavingReassign || empFilterDropdownOpen)) return;
-
-      isLoadingTasks = true;
-      try {
-        const freshTasks = await apiFetch('/api/aufgaben');
-        if (silent && (openPopoverTaskId !== null || isSavingReassign || empFilterDropdownOpen)) {
-          return;
-        }
-
-        const nextSnapshot = JSON.stringify(freshTasks);
-        if (!force && nextSnapshot === lastTasksSnapshot) {
-          return;
-        }
-
-        tasks = freshTasks;
-        lastTasksSnapshot = nextSnapshot;
-        renderTasks({ animateNew: hasLoadedInitialTasks });
-        hasLoadedInitialTasks = true;
-      } catch (err) {
-        if (!silent) showToast(err.message, true);
-      } finally {
-        isLoadingTasks = false;
-      }
-    }
-
-    function formatDesc(command) {
-      const editor = document.getElementById('taskDesc');
-      editor.focus();
-      document.execCommand(command, false, null);
-    }
-
-    async function handleCreateTask(e) {
-      e.preventDefault();
-      const descEl = document.getElementById('taskDesc');
-      const cleanDesc = sanitizeRichHtmlClient(descEl.innerHTML);
-
-      const selectedIds = currentUser.rolle === 'vorgesetzter'
-        ? Array.from(createSelectedIds).map(Number).filter(n => Number.isInteger(n) && n > 0)
-        : [Number(currentUser.id)];
-
-      if (selectedIds.length === 0) {
-        showToast('Bitte mindestens einen Mitarbeiter auswählen.', true);
-        return;
-      }
-
-      const submitBtn = document.getElementById('createTaskBtn');
-      submitBtn.disabled = true;
-      submitBtn.textContent = 'Speichert...';
-
-      try {
-        await apiFetch('/api/aufgaben', {
-          method: 'POST',
-          body: JSON.stringify({
-            titel: document.getElementById('taskTitle').value,
-            beschreibung: cleanDesc,
-            prioritaet: document.getElementById('taskPriority').value,
-            faellig_am: document.getElementById('taskDue').value || null,
-            zugewiesen_an_ids: selectedIds
-          })
-        });
-
-        document.getElementById('taskTitle').value = '';
-        descEl.innerHTML = '';
-        document.getElementById('taskDue').value = '';
-        if (currentUser.rolle === 'vorgesetzter') {
-          createSelectedIds = new Set([Number(currentUser.id)]);
-          createSearch = '';
-          createDeptFilter = 'alle';
-          const sEl = document.getElementById('createAssigneeSearch');
-          if (sEl) sEl.value = '';
-          document.getElementById('createSearchClearBtn')?.classList.add('hidden');
-          closeCreatePicker();
-          renderCreateChips();
-        }
-        await loadTasks({ force: true });
-
-        if (currentUser.rolle === 'vorgesetzter') {
-          const selfId = Number(currentUser.id);
-          const includesSelf = selectedIds.includes(selfId);
-          const includesOthers = selectedIds.some(id => id !== selfId);
-
-          if (!includesSelf && includesOthers && activeView === 'mine') {
-            showToast('Aufgabe erstellt – sichtbar im Reiter „Mitarbeiter“.');
-          } else if (includesSelf && !includesOthers && activeView === 'employees') {
-            showToast('Eigene Aufgabe gespeichert – sichtbar im Reiter „Meine Aufgaben“.');
-          } else if (includesSelf && includesOthers) {
-            showToast(`Aufgabe für ${selectedIds.length} Personen erstellt (getrennt unter „Meine Aufgaben“ & „Mitarbeiter“).`);
-          } else {
-            showToast(selectedIds.length > 1
-              ? `Aufgabe für ${selectedIds.length} Personen erstellt.`
-              : 'Aufgabe gespeichert.'
-            );
-          }
-        } else {
-          showToast('Aufgabe gespeichert.');
-        }
-      } catch (err) {
-        showToast(err.message, true);
-      } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = 'Aufgabe speichern';
-      }
-    }
-
-    async function toggleTaskStatus(id, currentStatus) {
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      try {
-        const nextStatus = currentStatus === 'erledigt' ? 'offen' : 'erledigt';
-        await apiFetch(`/api/aufgaben/${id}/status`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: nextStatus })
-        });
-        await loadTasks({ force: true });
-      } catch (err) {
-        showToast(err.message, true);
-      }
-    }
-
-    // =========================================================================
-    // KARTEN-POPOVER ("ZUGEWIESEN AN") MIT LIVE-SUCHE & ABTEILUNG
-    // =========================================================================
-    function buildPopoverListHtml(task) {
-      const taskIdNum = Number(task.id);
-      const matches = allMitarbeiter.filter(m => {
-        if (popoverDeptFilter !== 'alle' && getDeptKey(m.abteilung) !== popoverDeptFilter) return false;
-        const hay = `${m.vorname} ${m.nachname} ${m.email || ''} ${m.abteilung || ''}`;
-        return matchesSearchTokens(popoverSearch, hay);
-      });
-
-      matches.sort((a, b) => {
-        const aSel = popoverDraftIds.has(Number(a.id)) ? 0 : 1;
-        const bSel = popoverDraftIds.has(Number(b.id)) ? 0 : 1;
-        if (aSel !== bSel) return aSel - bSel;
-        return `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de');
-      });
-
-      if (matches.length === 0) {
-        return `<div class="picker-empty">Keine Mitarbeiter gefunden.</div>`;
-      }
-
-      const visible = matches.slice(0, MAX_PICKER_ROWS);
-      const rows = visible.map(m => {
-        const empIdNum = Number(m.id);
-        const isChecked = popoverDraftIds.has(empIdNum);
-        const alreadyHasSameTask = empIdNum !== Number(task.empfaenger_id) && tasks.some(other =>
-          Number(other.id) !== taskIdNum &&
-          Number(other.empfaenger_id) === empIdNum &&
-          other.status !== 'erledigt' &&
-          other.titel === task.titel &&
-          (other.beschreibung || '') === (task.beschreibung || '') &&
-          other.auftraggeber_name === task.auftraggeber_name
-        );
-        return `
-          <label class="assignee-item ${isChecked ? 'is-checked' : ''}">
-            <input type="checkbox" class="assignee-check" value="${empIdNum}"
-              ${isChecked ? 'checked' : ''}
-              onchange="togglePopoverDraft(${empIdNum}, this.checked, this)" />
-            <span class="emp-avatar ${isChecked ? 'is-selected' : ''}">${escapeHtml(getInitials(m.vorname, m.nachname))}</span>
-            <span class="emp-row-text">
-              <span class="emp-row-name">${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}</span>
-              ${m.abteilung ? `<span class="emp-row-sub">${escapeHtml(m.abteilung)}</span>` : ''}
-            </span>
-            <span class="assignee-meta">
-              ${alreadyHasSameTask ? `<span class="assignee-exists-tag">hat schon</span>` : ''}
-              <span class="assignee-role">${m.rolle === 'vorgesetzter' ? 'Vorges.' : 'MA'}</span>
-            </span>
-          </label>
-        `;
-      }).join('');
-
-      const trunc = matches.length > MAX_PICKER_ROWS
-        ? `<div class="picker-trunc-note">Zeige ${MAX_PICKER_ROWS} von ${matches.length} – Suche nutzen.</div>`
-        : '';
-
-      return rows + trunc;
-    }
-
-    function toggleAssigneePopover(taskId, event) {
-      event.stopPropagation();
-      if (isSavingReassign) return;
-
-      closeEmpFilterDropdown();
-      const numericId = Number(taskId);
-      if (openPopoverTaskId === numericId) {
-        openPopoverTaskId = null;
-        popoverDraftIds = new Set();
-        popoverSearch = '';
-        popoverDeptFilter = 'alle';
-        renderTasks();
-        return;
-      }
-
-      const task = tasks.find(t => Number(t.id) === numericId);
-      openPopoverTaskId = numericId;
-      popoverDraftIds = new Set(task ? [Number(task.empfaenger_id)] : []);
-      popoverSearch = '';
-      popoverDeptFilter = 'alle';
-      renderTasks();
-
-      if (canAutoFocusSearch()) {
-        setTimeout(() => document.getElementById(`popoverSearch-${numericId}`)?.focus(), 10);
-      }
-    }
-
-    function onPopoverSearchInput(taskId, val) {
-      popoverSearch = val;
-      const task = tasks.find(t => Number(t.id) === Number(taskId));
-      const listEl = document.getElementById(`popoverList-${taskId}`);
-      if (task && listEl) listEl.innerHTML = buildPopoverListHtml(task);
-    }
-
-    function onPopoverDeptChange(taskId, val) {
-      popoverDeptFilter = val || 'alle';
-      const task = tasks.find(t => Number(t.id) === Number(taskId));
-      const listEl = document.getElementById(`popoverList-${taskId}`);
-      if (task && listEl) listEl.innerHTML = buildPopoverListHtml(task);
-    }
-
-    function togglePopoverDraft(empId, checked, checkboxEl) {
-      const idNum = Number(empId);
-      if (checked) popoverDraftIds.add(idNum);
-      else popoverDraftIds.delete(idNum);
-
-      const row = checkboxEl?.closest('label');
-      if (row) {
-        row.classList.toggle('is-checked', checked);
-        row.querySelector('.emp-avatar')?.classList.toggle('is-selected', checked);
-      }
-      const countEl = document.getElementById(`popoverCount-${openPopoverTaskId}`);
-      if (countEl) countEl.textContent = `${popoverDraftIds.size} ausgew.`;
-    }
-
-    function closeAssigneePopover(event) {
-      if (event) event.stopPropagation();
-      if (isSavingReassign) return;
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      popoverSearch = '';
-      popoverDeptFilter = 'alle';
-      renderTasks();
-    }
-
-    async function saveReassign(taskId, event) {
-      event.stopPropagation();
-      if (isSavingReassign) return;
-
-      const numericTaskId = Number(taskId);
-      const selectedIds = Array.from(popoverDraftIds)
-        .map(Number)
-        .filter(n => Number.isInteger(n) && n > 0);
-
-      if (selectedIds.length === 0) {
-        showToast('Bitte mindestens einen Mitarbeiter auswählen.', true);
-        return;
-      }
-
-      const saveBtn = document.querySelector(`#popover-${numericTaskId} button.popover-save`);
-      if (saveBtn) {
-        saveBtn.disabled = true;
-        saveBtn.textContent = 'Speichert...';
-      }
-      isSavingReassign = true;
-
-      try {
-        const result = await apiFetch(`/api/aufgaben/${numericTaskId}/zuweisen`, {
-          method: 'PATCH',
-          body: JSON.stringify({ zugewiesen_an_ids: selectedIds })
-        });
-
-        openPopoverTaskId = null;
-        popoverDraftIds = new Set();
-        popoverSearch = '';
-        popoverDeptFilter = 'alle';
-        isSavingReassign = false;
-        await loadTasks({ force: true });
-
-        if (result && !Array.isArray(result)) {
-          const selfId = Number(currentUser.id);
-          const tabHint = (empId) => Number(empId) === selfId ? 'Reiter „Meine Aufgaben“' : 'Reiter „Mitarbeiter“';
-          const parts = [];
-
-          if (result.transferred_to_id) {
-            parts.push(`Übertragen an: ${getMitarbeiterName(result.transferred_to_id)} (${tabHint(result.transferred_to_id)})`);
-          }
-          if (Array.isArray(result.created_for_ids) && result.created_for_ids.length > 0) {
-            const names = result.created_for_ids.map(getMitarbeiterName).join(', ');
-            const hasSelf = result.created_for_ids.map(Number).includes(selfId);
-            const hasOther = result.created_for_ids.some(id => Number(id) !== selfId);
-            const where = hasSelf && !hasOther
-              ? ' (im Reiter „Meine Aufgaben“)'
-              : (!hasSelf && hasOther ? ' (im Reiter „Mitarbeiter“)' : '');
-            parts.push(`Zusätzlich gesendet an: ${names}${where}`);
-          }
-          if (Array.isArray(result.skipped_existing_ids) && result.skipped_existing_ids.length > 0) {
-            const names = result.skipped_existing_ids.map(getMitarbeiterName).join(', ');
-            parts.push(`Bereits offen bei: ${names}`);
-          }
-
-          showToast(parts.length > 0 ? parts.join(' · ') : 'Keine Änderung vorgenommen.');
-        } else {
-          showToast('Zuweisung aktualisiert.');
-        }
-      } catch (err) {
-        showToast(err.message, true);
-        if (saveBtn) {
-          saveBtn.disabled = false;
-          saveBtn.textContent = 'Speichern';
-        }
-      } finally {
-        isSavingReassign = false;
-      }
-    }
-
-    async function deleteTask(id) {
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      try {
-        await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
-        await loadTasks({ force: true });
-      } catch (err) {
-        showToast(err.message, true);
-      }
-    }
-
-    function setFilter(f) {
-      currentFilter = f;
-      openPopoverTaskId = null;
-      popoverDraftIds = new Set();
-      ['alle', 'offen', 'vorgesetzter', 'selbst', 'erledigt'].forEach(key => {
-        const btn = document.getElementById('f-' + key);
-        if (!btn) return;
-        btn.className = key === f ? 'filter-pill active' : 'filter-pill';
-      });
-      renderTasks();
-    }
-
-    function formatDateTime(iso) {
-      if (!iso) return '–';
-      const d = new Date(iso);
-      return d.toLocaleString('de-DE', {
-        day: '2-digit', month: '2-digit', year: 'numeric',
-        hour: '2-digit', minute: '2-digit'
-      }) + ' Uhr';
-    }
-
-    function renderTasks({ animateNew = false } = {}) {
-      if (!currentUser) return;
-
-      const visibleTasks = getVisibleTasks();
-      const isBoss = currentUser.rolle === 'vorgesetzter';
-      let scopedTasks = visibleTasks;
-
-      if (isBoss) {
-        const mineTasks = visibleTasks.filter(t => Number(t.empfaenger_id) === Number(currentUser.id));
-        const employeeTasks = visibleTasks.filter(t => Number(t.empfaenger_id) !== Number(currentUser.id));
-
-        const mineOpen = mineTasks.filter(t => t.status !== 'erledigt').length;
-        const empOpen = employeeTasks.filter(t => t.status !== 'erledigt').length;
-
-        const mineBadge = document.getElementById('tabMineCount');
-        const empBadge = document.getElementById('tabEmployeesCount');
-        mineBadge.textContent = mineOpen;
-        mineBadge.classList.toggle('has-open', mineOpen > 0);
-        empBadge.textContent = empOpen;
-        empBadge.classList.toggle('has-open', empOpen > 0);
-
-        if (activeView === 'mine') {
-          scopedTasks = mineTasks;
-        } else {
-          renderEmployeeFilterControls(employeeTasks);
-          const empMap = getMitarbeiterMap();
-          scopedTasks = employeeTasks.filter(t => {
-            if (selectedDeptFilter !== 'alle') {
-              const m = empMap.get(Number(t.empfaenger_id));
-              const dKey = getDeptKey(m ? m.abteilung : '');
-              if (dKey !== selectedDeptFilter) return false;
-            }
-            if (selectedEmployeeId !== 'alle' && Number(t.empfaenger_id) !== Number(selectedEmployeeId)) {
-              return false;
-            }
-            return true;
-          });
-        }
-      }
-
-      document.getElementById('kpiTotal').textContent = scopedTasks.length;
-      document.getElementById('kpiOpen').textContent = scopedTasks.filter(t => t.status !== 'erledigt').length;
-      document.getElementById('kpiAssigned').textContent = scopedTasks.filter(t => t.herkunft_typ === 'vom_vorgesetzten').length;
-      document.getElementById('kpiDone').textContent = scopedTasks.filter(t => t.status === 'erledigt').length;
-
-      const filtered = scopedTasks.filter(t => {
-        if (currentFilter === 'offen') return t.status !== 'erledigt';
-        if (currentFilter === 'erledigt') return t.status === 'erledigt';
-        if (currentFilter === 'vorgesetzter') return t.herkunft_typ === 'vom_vorgesetzten';
-        if (currentFilter === 'selbst') return t.herkunft_typ === 'selbst_festgelegt';
-        return true;
-      });
-
-      const listEl = document.getElementById('taskList');
-      if (filtered.length === 0) {
-        let emptyText = 'Keine Aufgaben in dieser Ansicht vorhanden.';
-        if (isBoss && activeView === 'employees') {
-          if (selectedEmployeeId !== 'alle') {
-            emptyText = `Keine Aufgaben für ${getMitarbeiterName(selectedEmployeeId)} in dieser Ansicht vorhanden.`;
-          } else if (selectedDeptFilter !== 'alle') {
-            emptyText = `Keine Aufgaben in der Abteilung „${getDeptLabel(selectedDeptFilter)}“ in dieser Ansicht vorhanden.`;
-          } else {
-            emptyText = 'Keine Mitarbeiter-Aufgaben in dieser Ansicht vorhanden.';
-          }
-        } else if (isBoss && activeView === 'mine') {
-          emptyText = 'Du hast derzeit keine eigenen Aufgaben in dieser Ansicht.';
-        }
-        listEl.innerHTML = `<div class="bg-white border border-sandBorder rounded-2xl p-8 text-center text-sm text-muted">${escapeHtml(emptyText)}</div>`;
-        knownTaskIds = new Set(tasks.map(t => Number(t.id)));
-        return;
-      }
-
-      const realDepts = getRealDepartments();
-      const showPopoverDept = realDepts.length > 0;
-      const popoverDeptOptions = ['alle', ...realDepts];
-      if (showPopoverDept && hasUnassignedEmployees(false)) popoverDeptOptions.push('__none__');
-
-      listEl.innerHTML = filtered.map(t => {
-        const taskIdNum = Number(t.id);
-        const isDone = t.status === 'erledigt';
-        const statusArg = isDone ? 'erledigt' : 'offen';
-        const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
-        const canDelete = isBoss || !isBossTask;
-        const isPopoverOpen = openPopoverTaskId === taskIdNum;
-        const isNewCard = animateNew && !knownTaskIds.has(taskIdNum);
-        const safeDescHtml = t.beschreibung ? sanitizeRichHtmlClient(t.beschreibung) : '';
-
-        const originBadge = isBossTask
-          ? `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-bronze/15 text-bronze border border-bronze/30">Vom Vorgesetzten erteilt</span>`
-          : `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-sage/15 text-sage border border-sage/30">Selbst festgelegt</span>`;
-
-        const prioColors = {
-          hoch: 'bg-red-50 text-red-700 border-red-200',
-          mittel: 'bg-amber-50 text-amber-800 border-amber-200',
-          niedrig: 'bg-stone-100 text-stone-600 border-stone-200'
-        };
-        const prioClass = Object.hasOwn(prioColors, t.prioritaet) ? prioColors[t.prioritaet] : prioColors.mittel;
-
-        const assigneeBlock = isBoss && allMitarbeiter.length > 0
-          ? `
-            <span class="assignee-popover-wrap">
-              <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-trigger">
-                ${escapeHtml(t.empfaenger_name)} <span style="font-size:10px;opacity:.65;">▾</span>
-              </button>
-              ${isPopoverOpen ? `
-                <div id="popover-${taskIdNum}" class="assignee-popover" onclick="event.stopPropagation()">
-                  <div style="font-size:11px;font-weight:600;color:#6e6e73;margin:0 2px 6px;">
-                    Übertragen oder zusätzlich senden:
-                  </div>
-                  ${showPopoverDept ? `
-                    <select id="popoverDept-${taskIdNum}" onchange="onPopoverDeptChange(${taskIdNum}, this.value)" class="picker-dept-select" aria-label="Abteilung filtern">
-                      ${popoverDeptOptions.map(k => `<option value="${escapeHtml(k)}" ${k === popoverDeptFilter ? 'selected' : ''}>${escapeHtml(getDeptLabel(k))}</option>`).join('')}
-                    </select>
-                  ` : ''}
+          <!-- Zweite Zeile: Filter + (für Vorgesetzte) Mitarbeiter-Kalender-Umschalter -->
+          <div class="cal-subbar">
+            <div id="calScopeBar" class="cal-scope-bar hidden">
+              <div class="cal-mode-switch" role="group" aria-label="Kalender-Bereich">
+                <button type="button" id="calScopeMine" onclick="setCalScope('mine')" class="cal-mode-btn active">Mein Kalender</button>
+                <button type="button" id="calScopeEmployees" onclick="setCalScope('employees')" class="cal-mode-btn">Mitarbeiter</button>
+              </div>
+
+              <select id="calEmpDeptSelect" onchange="onCalDeptChange(this.value)" class="picker-dept-select hidden" aria-label="Abteilung filtern"></select>
+
+              <div id="calEmpWrap" class="cal-emp-wrap hidden">
+                <button type="button" id="calEmpTrigger" onclick="toggleCalEmpDropdown(event)" class="emp-filter-trigger" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="emp-trigger-left">
+                    <span id="calEmpTriggerDot" class="trigger-dot hidden"></span>
+                    <span id="calEmpTriggerLabel">Alle Mitarbeiter</span>
+                  </span>
+                  <span class="picker-caret">▾</span>
+                </button>
+                <div id="calEmpDropdown" class="cal-emp-dropdown hidden" onclick="event.stopPropagation()">
                   <div class="picker-search-wrap" style="margin-bottom:6px;">
                     <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <circle cx="11" cy="11" r="8"></circle>
                       <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
-                    <input id="popoverSearch-${taskIdNum}" type="text" autocomplete="off" value="${escapeHtml(popoverSearch)}" placeholder="Mitarbeiter suchen…" oninput="onPopoverSearchInput(${taskIdNum}, this.value)" class="picker-search-input" />
+                    <input id="calEmpSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" oninput="onCalEmpSearchInput(this.value)" class="picker-search-input" />
+                    <button type="button" id="calEmpSearchClearBtn" onclick="clearCalEmpSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
                   </div>
-                  <div id="popoverList-${taskIdNum}" style="max-height:185px;overflow-y:auto;">
-                    ${buildPopoverListHtml(t)}
-                  </div>
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #ededf0;">
-                    <span id="popoverCount-${taskIdNum}" style="font-size:11px;color:#6e6e73;">${popoverDraftIds.size} ausgew.</span>
-                    <div style="display:flex;gap:6px;">
-                      <button type="button" onclick="closeAssigneePopover(event)" class="popover-cancel">Abbrechen</button>
-                      <button type="button" onclick="saveReassign(${taskIdNum}, event)" class="popover-save">Speichern</button>
-                    </div>
-                  </div>
+                  <div id="calEmpList" class="cal-emp-list" role="listbox"></div>
                 </div>
-              ` : ''}
-            </span>
-          `
-          : `<strong class="text-ink">${escapeHtml(t.empfaenger_name)}</strong>`;
-
-        return `
-          <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${isPopoverOpen ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
-            <div class="flex flex-wrap items-start justify-between gap-3">
-              <div class="space-y-1.5">
-                <div class="flex flex-wrap items-center gap-2">
-                  ${originBadge}
-                  <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border ${prioClass}">
-                    Priorität: ${escapeHtml(t.prioritaet)}
-                  </span>
-                </div>
-                <h3 class="font-serif text-lg font-medium ${isDone ? 'line-through text-subtle' : 'text-ink'}">${escapeHtml(t.titel)}</h3>
-              </div>
-
-              <div class="flex items-center gap-2">
-                <button type="button" onclick="toggleTaskStatus(${taskIdNum}, '${statusArg}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
-                  ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
-                </button>
-                ${canDelete ? `<button type="button" onclick="deleteTask(${taskIdNum})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
               </div>
             </div>
 
-            ${safeDescHtml ? `<div class="task-desc-content text-sm text-muted mt-2 leading-relaxed">${safeDescHtml}</div>` : ''}
+            <div class="cal-filter-controls">
+              <select id="calStatusFilter" onchange="onCalStatusFilterChange(this.value)" class="cal-select" aria-label="Aufgabenstatus filtern">
+                <option value="alle">Alle Aufgaben</option>
+                <option value="offen">Nur offen</option>
+                <option value="vorgesetzter">Vom Vorgesetzten</option>
+                <option value="selbst">Selbst festgelegt</option>
+                <option value="erledigt">Erledigt</option>
+              </select>
 
-            <div class="mt-4 pt-3 border-t border-sandBorder grid sm:grid-cols-2 gap-2 text-xs text-muted">
-              <div>
-                <span class="text-subtle">Erteilt von:</span>
-                <strong class="text-ink">${escapeHtml(t.auftraggeber_name)}</strong>
-                (${t.auftraggeber_rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})
-              </div>
-              <div>
-                <span class="text-subtle">Zugewiesen an:</span>
-                ${assigneeBlock}
-              </div>
-              <div>
-                <span class="text-subtle">Erteilt am:</span>
-                <strong class="text-ink">${formatDateTime(t.erteilt_am)}</strong>
-              </div>
-              <div>
-                ${isDone && t.erledigt_am
-                  ? `<span class="text-sage font-semibold">Erledigt am: ${formatDateTime(t.erledigt_am)}</span>`
-                  : `<span class="text-subtle">Fällig am:</span> <strong class="text-ink">${t.faellig_am ? new Date(t.faellig_am).toLocaleDateString('de-DE') : 'Keine Frist'}</strong>`
-                }
+              <div class="picker-search-wrap cal-search-wrap">
+                <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input id="calSearchInput" type="search" autocomplete="off" placeholder="Im Kalender suchen…" oninput="onCalSearchInput(this.value)" class="picker-search-input" />
               </div>
             </div>
           </div>
-        `;
-      }).join('');
 
-      knownTaskIds = new Set(tasks.map(t => Number(t.id)));
-    }
+          <div id="calScopeBanner" class="cal-scope-banner hidden"></div>
 
-    // Offene Menüs beim Klick außerhalb schließen
-    document.addEventListener('click', (e) => {
-      if (openPopoverTaskId !== null && !isSavingReassign && !e.target.closest('.assignee-popover-wrap')) {
-        openPopoverTaskId = null;
-        popoverDraftIds = new Set();
-        popoverSearch = '';
-        popoverDeptFilter = 'alle';
-        renderTasks();
-      }
-      if (empFilterDropdownOpen && !e.target.closest('#empFilterComboboxWrap')) {
-        closeEmpFilterDropdown();
-      }
-      if (createPickerOpen && !e.target.closest('#assigneeWrapper')) {
-        closeCreatePicker();
-      }
-    });
+          <!-- Legende -->
+          <div class="cal-legend">
+            <span class="cal-legend-item"><span class="cal-legend-swatch swatch-boss"></span>Vom Vorgesetzten</span>
+            <span class="cal-legend-item"><span class="cal-legend-swatch swatch-self"></span>Selbst festgelegt</span>
+            <span class="cal-legend-item"><span class="cal-legend-swatch swatch-done"></span>Erledigt</span>
+            <span class="cal-legend-item"><span class="cal-prio-dot prio-hoch"></span>Hohe Priorität</span>
+            <span class="cal-legend-item"><span class="cal-legend-arrow">▸</span>Läuft über Wochenende weiter</span>
+          </div>
 
-    // Escape schließt geöffnete Picker/Menüs
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      if (openPopoverTaskId !== null && !isSavingReassign) {
-        closeAssigneePopover();
-      } else if (empFilterDropdownOpen) {
-        closeEmpFilterDropdown();
-      } else if (createPickerOpen) {
-        closeCreatePicker();
-      }
-    });
+          <!-- Scrollbarer Kalender-Container -->
+          <div class="cal-scroll-wrap">
+            <div id="calGridContainer" class="cal-grid-inner"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
 
-    // Still aktualisieren, sobald man in den Browser-Tab zurückwechselt (kein Flackern)
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && currentUser &&
-          openPopoverTaskId === null && !isSavingReassign && !empFilterDropdownOpen) {
-        loadTasks({ silent: true });
-      }
-    });
+  <!-- Kalender: Aufgaben-Detail-Modal -->
+  <div id="calDetailModal" class="cal-modal-backdrop hidden" onclick="closeCalDetailModal()">
+    <div class="cal-modal" onclick="event.stopPropagation()">
+      <div class="cal-modal-head">
+        <span class="cal-modal-title">Aufgabendetails</span>
+        <button type="button" onclick="closeCalDetailModal()" class="cal-modal-close" aria-label="Schließen">×</button>
+      </div>
+      <div id="calDetailBody" class="cal-modal-body"></div>
+    </div>
+  </div>
 
-    // Start: Abteilungen für Registrierung laden & gespeicherte Sitzung prüfen
-    (async function init() {
-      try {
-        const abteilungen = await apiFetch('/api/abteilungen');
-        document.getElementById('regAbteilung').innerHTML =
-          '<option value="">Abteilung wählen...</option>' +
-          abteilungen.map(a => `<option value="${Number(a.id)}">${escapeHtml(a.name)}</option>`).join('');
-      } catch (_) {}
+  <!-- Kalender: Neue-Aufgabe-Modal -->
+  <div id="calCreateModal" class="cal-modal-backdrop hidden" onclick="closeCalCreateModal()">
+    <div class="cal-modal" onclick="event.stopPropagation()">
+      <div class="cal-modal-head">
+        <span class="cal-modal-title">Aufgabe im Kalender anlegen</span>
+        <button type="button" onclick="closeCalCreateModal()" class="cal-modal-close" aria-label="Schließen">×</button>
+      </div>
+      <form id="calCreateForm" onsubmit="handleCalCreateSubmit(event)" class="cal-modal-body space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
+          <input id="calCreateTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1">Beschreibung</label>
+          <textarea id="calCreateDesc" rows="3" placeholder="Details oder Hinweise…" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Priorität</label>
+            <select id="calCreatePriority" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
+              <option value="mittel">Mittel</option>
+              <option value="hoch">Hoch</option>
+              <option value="niedrig">Niedrig</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Fällig bis *</label>
+            <input id="calCreateDue" type="date" required class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+          </div>
+        </div>
+        <div id="calCreateAssigneeWrap" class="hidden">
+          <label class="block text-xs font-semibold text-muted mb-1">Zuweisen an</label>
+          <div class="picker-search-wrap" style="margin-bottom:6px;">
+            <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="calCreateSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" oninput="onCalCreateSearchInput(this.value)" class="picker-search-input" />
+          </div>
+          <div id="calCreateAssigneeList" class="cal-create-assignee-list"></div>
+        </div>
+        <div class="cal-modal-actions">
+          <button type="button" onclick="closeCalCreateModal()" class="cal-ghost-btn">Abbrechen</button>
+          <button id="calCreateSubmitBtn" type="submit" class="cal-primary-btn">Aufgabe speichern</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-      const savedUser = sessionStorage.getItem('becker_user');
-      if (savedUser && getToken()) {
-        await enterPortal(JSON.parse(savedUser));
-      }
-    })();
-  </script>
+  <!-- Toast-Meldung -->
+  <div id="portalToast" role="status" aria-live="polite"></div>
+
+  <script src="pickers.js"></script>
+  <script src="calendar.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
