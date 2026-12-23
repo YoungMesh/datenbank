@@ -30,8 +30,17 @@
       }
     };
   </script>
-  <!-- Styles für Häkchen-Auswahl & Zuweisungs-Popover (überschreibt custom.css sauber) -->
+  <!-- Styles für Anti-Flacker-Fix, Häkchen-Auswahl, Popover & Toast -->
   <style>
+    /* Verhindert das erneute Aufblitzen bestehender Karten beim Auto-Sync */
+    #appScreen #taskList > div {
+      animation: none !important;
+    }
+
+    #appScreen #taskList > div.task-card-enter {
+      animation: card-in .35s var(--ease, cubic-bezier(.22, 1, .36, 1)) both !important;
+    }
+
     #appScreen input[type="checkbox"].assignee-check {
       appearance: auto !important;
       -webkit-appearance: checkbox !important;
@@ -75,12 +84,27 @@
       background: #f5f5f7;
     }
 
+    #appScreen .assignee-meta {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+
     #appScreen .assignee-role {
       color: #6e6e73;
       font-size: 11px;
       font-weight: 400;
-      margin-left: auto;
-      white-space: nowrap;
+    }
+
+    #appScreen .assignee-exists-tag {
+      font-size: 10px;
+      font-weight: 600;
+      color: #248a52;
+      background: rgba(36, 138, 82, .1);
+      padding: 2px 6px;
+      border-radius: 999px;
     }
 
     #appScreen .assignee-action-link {
@@ -127,7 +151,7 @@
       left: 0;
       top: calc(100% + 6px);
       z-index: 60;
-      width: 270px;
+      width: 285px;
       background: #fff;
       border: 1px solid #d2d2d7;
       border-radius: 14px;
@@ -151,8 +175,13 @@
       border: none !important;
     }
 
-    #appScreen .assignee-popover button.popover-save:hover {
+    #appScreen .assignee-popover button.popover-save:hover:not(:disabled) {
       background: #0077ed !important;
+    }
+
+    #appScreen .assignee-popover button.popover-save:disabled {
+      opacity: .6;
+      cursor: wait;
     }
 
     #appScreen .assignee-popover button.popover-cancel {
@@ -165,11 +194,42 @@
       border: 1px solid #e5e5ea !important;
     }
 
+    /* Dezent eingeblendete Statusmeldung (Toast) */
+    #portalToast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      z-index: 100;
+      max-width: min(92vw, 480px);
+      padding: 11px 18px;
+      border-radius: 999px;
+      background: #1d1d1f;
+      color: #f5f5f7;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, .2);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .22s ease, transform .22s ease;
+      text-align: center;
+    }
+
+    #portalToast.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #portalToast.error {
+      background: #c9302c;
+      color: #fff;
+    }
+
     @media (max-width: 640px) {
       #appScreen .assignee-popover {
         left: auto;
         right: 0;
-        width: 245px;
+        width: 255px;
       }
     }
   </style>
@@ -372,7 +432,7 @@
               </div>
             </div>
 
-            <button type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-sm">
+            <button id="createTaskBtn" type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-sm">
               Aufgabe speichern
             </button>
           </form>
@@ -388,7 +448,7 @@
               <button type="button" onclick="setFilter('selbst')" id="f-selbst" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-sand text-muted">Selbst festgelegt</button>
               <button type="button" onclick="setFilter('erledigt')" id="f-erledigt" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-sand text-muted">Erledigt</button>
             </div>
-            <button type="button" onclick="loadTasks()" class="text-xs font-semibold text-bronze hover:underline">
+            <button type="button" onclick="loadTasks({ force: true })" class="text-xs font-semibold text-bronze hover:underline">
               ↻ Aktualisieren
             </button>
           </div>
@@ -399,6 +459,9 @@
     </main>
   </div>
 
+  <!-- Toast-Meldung -->
+  <div id="portalToast" role="status" aria-live="polite"></div>
+
   <script>
     let currentUser = null;
     let tasks = [];
@@ -406,9 +469,32 @@
     let autoRefreshTimer = null;
     let allMitarbeiter = [];
     let openPopoverTaskId = null;
+    let popoverDraftIds = new Set();
+    let lastTasksSnapshot = '';
+    let isLoadingTasks = false;
+    let knownTaskIds = new Set();
+    let hasLoadedInitialTasks = false;
+    let isSavingReassign = false;
+    let toastTimer = null;
 
     function getToken() {
       return sessionStorage.getItem('becker_jwt');
+    }
+
+    function showToast(msg, isError = false) {
+      const el = document.getElementById('portalToast');
+      if (!el) return;
+      el.textContent = msg;
+      el.className = isError ? 'visible error' : 'visible';
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.className = '';
+      }, 3600);
+    }
+
+    function getMitarbeiterName(id) {
+      const found = allMitarbeiter.find(m => Number(m.id) === Number(id));
+      return found ? `${found.vorname} ${found.nachname}` : 'Mitarbeiter';
     }
 
     async function apiFetch(url, options = {}) {
@@ -498,8 +584,15 @@
       sessionStorage.removeItem('becker_jwt');
       sessionStorage.removeItem('becker_user');
       currentUser = null;
+      tasks = [];
       allMitarbeiter = [];
       openPopoverTaskId = null;
+      popoverDraftIds = new Set();
+      lastTasksSnapshot = '';
+      isLoadingTasks = false;
+      knownTaskIds = new Set();
+      hasLoadedInitialTasks = false;
+      isSavingReassign = false;
       document.getElementById('appScreen').classList.add('hidden');
       document.getElementById('authScreen').classList.remove('hidden');
     }
@@ -512,7 +605,9 @@
             ${Number(m.id) === Number(currentUser.id) ? 'checked' : ''}
             onchange="updateCreateAssigneeCount()" />
           <span>${m.vorname} ${m.nachname}</span>
-          <span class="assignee-role">${m.rolle === 'vorgesetzter' ? 'Vorges.' : 'MA'}</span>
+          <span class="assignee-meta">
+            <span class="assignee-role">${m.rolle === 'vorgesetzter' ? 'Vorges.' : 'MA'}</span>
+          </span>
         </label>
       `).join('');
       updateCreateAssigneeCount();
@@ -538,6 +633,12 @@
 
     async function enterPortal(user) {
       currentUser = user;
+      lastTasksSnapshot = '';
+      knownTaskIds = new Set();
+      hasLoadedInitialTasks = false;
+      openPopoverTaskId = null;
+      popoverDraftIds = new Set();
+
       document.getElementById('authScreen').classList.add('hidden');
       document.getElementById('appScreen').classList.remove('hidden');
 
@@ -557,19 +658,42 @@
         document.getElementById('taskFormHint').textContent = 'Eigene Aufgabe festlegen';
       }
 
-      await loadTasks();
+      await loadTasks({ force: true });
 
       if (autoRefreshTimer) clearInterval(autoRefreshTimer);
       autoRefreshTimer = setInterval(() => {
-        if (currentUser && document.visibilityState === 'visible' && openPopoverTaskId === null) {
-          loadTasks();
+        if (currentUser && document.visibilityState === 'visible') {
+          loadTasks({ silent: true });
         }
       }, 5000);
     }
 
-    async function loadTasks() {
-      tasks = await apiFetch('/api/aufgaben');
-      renderTasks();
+    async function loadTasks({ silent = false, force = false } = {}) {
+      if (!currentUser || isLoadingTasks) return;
+      if (silent && (openPopoverTaskId !== null || isSavingReassign)) return;
+
+      isLoadingTasks = true;
+      try {
+        const freshTasks = await apiFetch('/api/aufgaben');
+        // Falls das Popover geöffnet wurde, während die Anfrage lief: nicht überschreiben!
+        if (silent && (openPopoverTaskId !== null || isSavingReassign)) {
+          return;
+        }
+
+        const nextSnapshot = JSON.stringify(freshTasks);
+        if (!force && nextSnapshot === lastTasksSnapshot) {
+          return;
+        }
+
+        tasks = freshTasks;
+        lastTasksSnapshot = nextSnapshot;
+        renderTasks({ animateNew: hasLoadedInitialTasks });
+        hasLoadedInitialTasks = true;
+      } catch (err) {
+        if (!silent) showToast(err.message, true);
+      } finally {
+        isLoadingTasks = false;
+      }
     }
 
     function formatDesc(command) {
@@ -585,98 +709,183 @@
 
       const selectedIds = currentUser.rolle === 'vorgesetzter'
         ? Array.from(document.querySelectorAll('#taskAssigneeList input.assignee-check:checked')).map(el => Number(el.value))
-        : [currentUser.id];
+        : [Number(currentUser.id)];
 
       if (selectedIds.length === 0) {
-        alert('Bitte mindestens einen Mitarbeiter auswählen.');
+        showToast('Bitte mindestens einen Mitarbeiter auswählen.', true);
         return;
       }
 
-      const payload = {
-        titel: document.getElementById('taskTitle').value,
-        beschreibung: cleanDesc,
-        prioritaet: document.getElementById('taskPriority').value,
-        faellig_am: document.getElementById('taskDue').value || null,
-        zugewiesen_an_ids: selectedIds
-      };
+      const submitBtn = document.getElementById('createTaskBtn');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Speichert...';
 
-      await apiFetch('/api/aufgaben', {
-        method: 'POST',
-        body: JSON.stringify(payload)
-      });
+      try {
+        await apiFetch('/api/aufgaben', {
+          method: 'POST',
+          body: JSON.stringify({
+            titel: document.getElementById('taskTitle').value,
+            beschreibung: cleanDesc,
+            prioritaet: document.getElementById('taskPriority').value,
+            faellig_am: document.getElementById('taskDue').value || null,
+            zugewiesen_an_ids: selectedIds
+          })
+        });
 
-      document.getElementById('taskTitle').value = '';
-      descEl.innerHTML = '';
-      document.getElementById('taskDue').value = '';
-      if (currentUser.rolle === 'vorgesetzter') {
-        setAllCreateAssignees(false);
+        document.getElementById('taskTitle').value = '';
+        descEl.innerHTML = '';
+        document.getElementById('taskDue').value = '';
+        if (currentUser.rolle === 'vorgesetzter') {
+          setAllCreateAssignees(false);
+        }
+        await loadTasks({ force: true });
+        showToast(selectedIds.length > 1
+          ? `Aufgabe für ${selectedIds.length} Personen erstellt.`
+          : 'Aufgabe gespeichert.'
+        );
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Aufgabe speichern';
       }
-      await loadTasks();
     }
 
     async function toggleTaskStatus(id, currentStatus) {
       openPopoverTaskId = null;
-      const nextStatus = currentStatus === 'erledigt' ? 'offen' : 'erledigt';
-      await apiFetch(`/api/aufgaben/${id}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status: nextStatus })
-      });
-      await loadTasks();
+      popoverDraftIds = new Set();
+      try {
+        const nextStatus = currentStatus === 'erledigt' ? 'offen' : 'erledigt';
+        await apiFetch(`/api/aufgaben/${id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: nextStatus })
+        });
+        await loadTasks({ force: true });
+      } catch (err) {
+        showToast(err.message, true);
+      }
     }
 
-    async function toggleAssigneePopover(taskId, event) {
+    function toggleAssigneePopover(taskId, event) {
       event.stopPropagation();
-      if (openPopoverTaskId === taskId) {
+      if (isSavingReassign) return;
+
+      const numericId = Number(taskId);
+      if (openPopoverTaskId === numericId) {
         openPopoverTaskId = null;
+        popoverDraftIds = new Set();
         renderTasks();
         return;
       }
-      openPopoverTaskId = taskId;
+
+      const task = tasks.find(t => Number(t.id) === numericId);
+      openPopoverTaskId = numericId;
+      popoverDraftIds = new Set(task ? [Number(task.empfaenger_id)] : []);
       renderTasks();
+    }
+
+    function togglePopoverDraft(empId, checked) {
+      const idNum = Number(empId);
+      if (checked) {
+        popoverDraftIds.add(idNum);
+      } else {
+        popoverDraftIds.delete(idNum);
+      }
     }
 
     function closeAssigneePopover(event) {
       if (event) event.stopPropagation();
+      if (isSavingReassign) return;
       openPopoverTaskId = null;
+      popoverDraftIds = new Set();
       renderTasks();
     }
 
     async function saveReassign(taskId, event) {
       event.stopPropagation();
-      const selectedIds = Array.from(
-        document.querySelectorAll(`#popover-${taskId} input.assignee-check:checked`)
+      if (isSavingReassign) return;
+
+      const numericTaskId = Number(taskId);
+      const domSelected = Array.from(
+        document.querySelectorAll(`#popover-${numericTaskId} input.assignee-check:checked`)
       ).map(el => Number(el.value));
+      const selectedIds = [...new Set([...popoverDraftIds, ...domSelected])].filter(n => Number.isInteger(n) && n > 0);
 
       if (selectedIds.length === 0) {
-        alert('Bitte mindestens einen Mitarbeiter auswählen.');
+        showToast('Bitte mindestens einen Mitarbeiter auswählen.', true);
         return;
       }
 
+      const saveBtn = document.querySelector(`#popover-${numericTaskId} button.popover-save`);
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Speichert...';
+      }
+      isSavingReassign = true;
+
       try {
-        await apiFetch(`/api/aufgaben/${taskId}/zuweisen`, {
+        const result = await apiFetch(`/api/aufgaben/${numericTaskId}/zuweisen`, {
           method: 'PATCH',
           body: JSON.stringify({ zugewiesen_an_ids: selectedIds })
         });
+
         openPopoverTaskId = null;
-        await loadTasks();
+        popoverDraftIds = new Set();
+        isSavingReassign = false;
+        await loadTasks({ force: true });
+
+        // Klare Rückmeldung bauen (kompatibel mit Array- oder Objekt-Antwort)
+        if (result && !Array.isArray(result)) {
+          const parts = [];
+          if (result.transferred_to_id) {
+            parts.push(`Übertragen an: ${getMitarbeiterName(result.transferred_to_id)}`);
+          }
+          if (Array.isArray(result.created_for_ids) && result.created_for_ids.length > 0) {
+            const names = result.created_for_ids.map(getMitarbeiterName).join(', ');
+            parts.push(`Zusätzlich gesendet an: ${names}`);
+          }
+          if (Array.isArray(result.skipped_existing_ids) && result.skipped_existing_ids.length > 0) {
+            const names = result.skipped_existing_ids.map(getMitarbeiterName).join(', ');
+            parts.push(`Bereits offen bei: ${names}`);
+          }
+
+          let message = parts.length > 0 ? parts.join(' · ') : 'Keine Änderung vorgenommen.';
+          const includesSelf =
+            (Array.isArray(result.created_for_ids) && result.created_for_ids.map(Number).includes(Number(currentUser.id))) ||
+            Number(result.transferred_to_id) === Number(currentUser.id);
+          if (includesSelf && currentFilter === 'vorgesetzter') {
+            message += ' (sichtbar unter „Alle“ / „Selbst festgelegt“)';
+          }
+          showToast(message);
+        } else {
+          showToast('Zuweisung aktualisiert.');
+        }
       } catch (err) {
-        alert(err.message);
+        showToast(err.message, true);
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Speichern';
+        }
+      } finally {
+        isSavingReassign = false;
       }
     }
 
     async function deleteTask(id) {
       openPopoverTaskId = null;
+      popoverDraftIds = new Set();
       try {
         await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
-        await loadTasks();
+        await loadTasks({ force: true });
       } catch (err) {
-        alert(err.message);
+        showToast(err.message, true);
       }
     }
 
     function setFilter(f) {
       currentFilter = f;
       openPopoverTaskId = null;
+      popoverDraftIds = new Set();
       ['alle', 'offen', 'vorgesetzter', 'selbst', 'erledigt'].forEach(key => {
         const btn = document.getElementById('f-' + key);
         btn.className = key === f
@@ -695,7 +904,7 @@
       }) + ' Uhr';
     }
 
-    function renderTasks() {
+    function renderTasks({ animateNew = false } = {}) {
       if (!currentUser) return;
 
       const visibleTasks = tasks.filter(t => {
@@ -722,14 +931,17 @@
       const listEl = document.getElementById('taskList');
       if (filtered.length === 0) {
         listEl.innerHTML = `<div class="bg-white border border-sandBorder rounded-2xl p-8 text-center text-sm text-muted">Keine Aufgaben in dieser Ansicht vorhanden.</div>`;
+        knownTaskIds = new Set(tasks.map(t => Number(t.id)));
         return;
       }
 
       listEl.innerHTML = filtered.map(t => {
+        const taskIdNum = Number(t.id);
         const isDone = t.status === 'erledigt';
         const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
         const canDelete = currentUser.rolle === 'vorgesetzter' || !isBossTask;
-        const isPopoverOpen = openPopoverTaskId === t.id;
+        const isPopoverOpen = openPopoverTaskId === taskIdNum;
+        const isNewCard = animateNew && !knownTaskIds.has(taskIdNum);
 
         const originBadge = isBossTask
           ? `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-bronze/15 text-bronze border border-bronze/30">Vom Vorgesetzten erteilt</span>`
@@ -744,27 +956,43 @@
         const assigneeBlock = currentUser.rolle === 'vorgesetzter' && allMitarbeiter.length > 0
           ? `
             <span class="assignee-popover-wrap">
-              <button type="button" onclick="toggleAssigneePopover(${t.id}, event)" class="assignee-trigger">
+              <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-trigger">
                 ${t.empfaenger_name} <span style="font-size:10px;opacity:.65;">▾</span>
               </button>
               ${isPopoverOpen ? `
-                <div id="popover-${t.id}" class="assignee-popover" onclick="event.stopPropagation()">
+                <div id="popover-${taskIdNum}" class="assignee-popover" onclick="event.stopPropagation()">
                   <div style="font-size:11px;font-weight:600;color:#6e6e73;margin:0 4px 6px;">
                     Übertragen oder zusätzlich senden:
                   </div>
                   <div style="max-height:170px;overflow-y:auto;">
-                    ${allMitarbeiter.map(m => `
-                      <label class="assignee-item">
-                        <input type="checkbox" class="assignee-check" value="${m.id}"
-                          ${Number(m.id) === Number(t.empfaenger_id) ? 'checked' : ''} />
-                        <span>${m.vorname} ${m.nachname}</span>
-                        <span class="assignee-role">${m.rolle === 'vorgesetzter' ? 'Vorges.' : 'MA'}</span>
-                      </label>
-                    `).join('')}
+                    ${allMitarbeiter.map(m => {
+                      const empIdNum = Number(m.id);
+                      const isChecked = popoverDraftIds.has(empIdNum);
+                      const alreadyHasSameTask = empIdNum !== Number(t.empfaenger_id) && tasks.some(other =>
+                        Number(other.id) !== taskIdNum &&
+                        Number(other.empfaenger_id) === empIdNum &&
+                        other.status !== 'erledigt' &&
+                        other.titel === t.titel &&
+                        (other.beschreibung || '') === (t.beschreibung || '') &&
+                        other.auftraggeber_name === t.auftraggeber_name
+                      );
+                      return `
+                        <label class="assignee-item">
+                          <input type="checkbox" class="assignee-check" value="${empIdNum}"
+                            ${isChecked ? 'checked' : ''}
+                            onchange="togglePopoverDraft(${empIdNum}, this.checked)" />
+                          <span>${m.vorname} ${m.nachname}</span>
+                          <span class="assignee-meta">
+                            ${alreadyHasSameTask ? `<span class="assignee-exists-tag">hat schon</span>` : ''}
+                            <span class="assignee-role">${m.rolle === 'vorgesetzter' ? 'Vorges.' : 'MA'}</span>
+                          </span>
+                        </label>
+                      `;
+                    }).join('')}
                   </div>
                   <div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #ededf0;">
                     <button type="button" onclick="closeAssigneePopover(event)" class="popover-cancel">Abbrechen</button>
-                    <button type="button" onclick="saveReassign(${t.id}, event)" class="popover-save">Speichern</button>
+                    <button type="button" onclick="saveReassign(${taskIdNum}, event)" class="popover-save">Speichern</button>
                   </div>
                 </div>
               ` : ''}
@@ -773,7 +1001,7 @@
           : `<strong class="text-ink">${t.empfaenger_name}</strong>`;
 
         return `
-          <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${isPopoverOpen ? 'card-popover-open' : ''}">
+          <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${isPopoverOpen ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div class="space-y-1.5">
                 <div class="flex flex-wrap items-center gap-2">
@@ -786,10 +1014,10 @@
               </div>
 
               <div class="flex items-center gap-2">
-                <button type="button" onclick="toggleTaskStatus(${t.id}, '${t.status}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
+                <button type="button" onclick="toggleTaskStatus(${taskIdNum}, '${t.status}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
                   ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
                 </button>
-                ${canDelete ? `<button type="button" onclick="deleteTask(${t.id})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
+                ${canDelete ? `<button type="button" onclick="deleteTask(${taskIdNum})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
               </div>
             </div>
 
@@ -819,12 +1047,15 @@
           </div>
         `;
       }).join('');
+
+      knownTaskIds = new Set(tasks.map(t => Number(t.id)));
     }
 
     // Popover schließen, sobald außerhalb geklickt wird
     document.addEventListener('click', (e) => {
-      if (openPopoverTaskId !== null && !e.target.closest('.assignee-popover-wrap')) {
+      if (openPopoverTaskId !== null && !isSavingReassign && !e.target.closest('.assignee-popover-wrap')) {
         openPopoverTaskId = null;
+        popoverDraftIds = new Set();
         renderTasks();
       }
     });
