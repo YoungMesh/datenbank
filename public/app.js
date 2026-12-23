@@ -1,0 +1,1194 @@
+// ============================================================================
+// BECKER SOLINGEN – HAUPTANWENDUNG (Auth, API, Sanitizer, Aufgaben & Reiter)
+// ============================================================================
+const ALLOWED_DESC_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'br', 'p', 'div']);
+const DROP_DESC_TAGS = new Set([
+  'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
+  'noscript', 'template', 'head', 'textarea', 'title', 'xmp', 'noembed', 'noframes', 'plaintext'
+]);
+
+let currentUser = null;
+let tasks = [];
+let currentFilter = 'alle';
+let activeView = 'mine'; // 'mine' | 'employees' | 'calendar'
+let selectedEmployeeId = 'alle';
+let selectedDeptFilter = 'alle';
+
+let allMitarbeiter = [];
+let lastMitarbeiterSnapshot = '';
+
+let createSelectedIds = new Set();
+let createPickerOpen = false;
+let createSearch = '';
+let createDeptFilter = 'alle';
+
+let empFilterDropdownOpen = false;
+let empFilterSearch = '';
+let empFilterOnlyOpen = false;
+let lastEmployeeTasksCache = [];
+
+let openPopoverTaskId = null;
+let popoverDraftIds = new Set();
+let popoverSearch = '';
+let popoverDeptFilter = 'alle';
+
+let lastTasksSnapshot = '';
+let isLoadingTasks = false;
+let knownTaskIds = new Set();
+let hasLoadedInitialTasks = false;
+let isSavingReassign = false;
+let toastTimer = null;
+
+function getToken() {
+  return sessionStorage.getItem('becker_jwt');
+}
+
+function canAutoFocusSearch() {
+  return window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeRichHtmlClient(raw) {
+  if (raw == null || raw === '') return '';
+  const doc = new DOMParser().parseFromString(String(raw), 'text/html');
+
+  function walk(node) {
+    if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.nodeValue || '');
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    const tag = node.tagName.toLowerCase();
+    if (DROP_DESC_TAGS.has(tag)) return '';
+    let inner = '';
+    for (const child of node.childNodes) inner += walk(child);
+    if (tag === 'br') return '<br>';
+    if (ALLOWED_DESC_TAGS.has(tag)) return `<${tag}>${inner}</${tag}>`;
+    return inner;
+  }
+
+  let html = '';
+  for (const child of doc.body.childNodes) html += walk(child);
+  const textCheck = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, ' ').replace(/\u00a0/g, ' ').trim();
+  return textCheck.length > 0 ? html : '';
+}
+
+function showToast(msg, isError = false) {
+  const el = document.getElementById('portalToast');
+  if (!el) return;
+  el.textContent = msg;
+  el.className = isError ? 'visible error' : 'visible';
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, 4000);
+}
+
+function getMitarbeiterMap() {
+  const map = new Map();
+  allMitarbeiter.forEach(m => map.set(Number(m.id), m));
+  return map;
+}
+
+function getMitarbeiterName(id) {
+  const found = allMitarbeiter.find(m => Number(m.id) === Number(id));
+  if (found) return `${found.vorname} ${found.nachname}`;
+  const fromTask = tasks.find(t => Number(t.empfaenger_id) === Number(id));
+  return fromTask ? fromTask.empfaenger_name : 'Mitarbeiter';
+}
+
+function getVisibleTasks() {
+  return tasks.filter(t => {
+    if (currentUser.rolle !== 'vorgesetzter' && t.status === 'erledigt' && t.erledigt_am) {
+      if (Date.now() - new Date(t.erledigt_am).getTime() > 24 * 60 * 60 * 1000) return false;
+    }
+    return true;
+  });
+}
+
+async function apiFetch(url, options = {}) {
+  const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+  const token = getToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch(url, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && token) logout();
+    throw new Error(data.error || 'Anfrage fehlgeschlagen');
+  }
+  return data;
+}
+
+// === Login / Registrierung / Logout ===
+function switchAuthTab(tab) {
+  document.getElementById('authError').classList.add('hidden');
+  const isLogin = tab === 'login';
+  document.getElementById('loginForm').classList.toggle('hidden', !isLogin);
+  document.getElementById('registerForm').classList.toggle('hidden', isLogin);
+  document.getElementById('tabLoginBtn').className = isLogin
+    ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm'
+    : 'px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink';
+  document.getElementById('tabRegisterBtn').className = !isLogin
+    ? 'px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm'
+    : 'px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink';
+}
+
+function showAuthError(msg) {
+  const el = document.getElementById('authError');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+async function handleLogin(e) {
+  e.preventDefault();
+  try {
+    document.getElementById('authError').classList.add('hidden');
+    const data = await apiFetch('/api/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: document.getElementById('loginEmail').value,
+        passwort: document.getElementById('loginPassword').value
+      })
+    });
+    sessionStorage.setItem('becker_jwt', data.token);
+    sessionStorage.setItem('becker_user', JSON.stringify(data.user));
+    await enterPortal(data.user);
+  } catch (err) {
+    showAuthError(err.message);
+  }
+}
+
+async function handleRegister(e) {
+  e.preventDefault();
+  try {
+    document.getElementById('authError').classList.add('hidden');
+    const data = await apiFetch('/api/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        vorname: document.getElementById('regVorname').value,
+        nachname: document.getElementById('regNachname').value,
+        email: document.getElementById('regEmail').value,
+        abteilung_id: document.getElementById('regAbteilung').value || null,
+        passwort: document.getElementById('regPassword').value
+      })
+    });
+    sessionStorage.setItem('becker_jwt', data.token);
+    sessionStorage.setItem('becker_user', JSON.stringify(data.user));
+    await enterPortal(data.user);
+  } catch (err) {
+    showAuthError(err.message);
+  }
+}
+
+function logout() {
+  sessionStorage.removeItem('becker_jwt');
+  sessionStorage.removeItem('becker_user');
+  currentUser = null;
+  tasks = [];
+  allMitarbeiter = [];
+  lastMitarbeiterSnapshot = '';
+  activeView = 'mine';
+  selectedEmployeeId = 'alle';
+  selectedDeptFilter = 'alle';
+  createSelectedIds = new Set();
+  createPickerOpen = false;
+  createSearch = '';
+  createDeptFilter = 'alle';
+  empFilterDropdownOpen = false;
+  empFilterSearch = '';
+  empFilterOnlyOpen = false;
+  lastEmployeeTasksCache = [];
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+  popoverSearch = '';
+  popoverDeptFilter = 'alle';
+  lastTasksSnapshot = '';
+  isLoadingTasks = false;
+  knownTaskIds = new Set();
+  hasLoadedInitialTasks = false;
+  isSavingReassign = false;
+  resetCalendarState();
+
+  document.getElementById('appScreen').classList.add('hidden');
+  document.getElementById('calendarWorkspace').classList.add('hidden');
+  document.getElementById('tasksWorkspace').classList.remove('hidden');
+  document.getElementById('employeeFilterBar').classList.add('hidden');
+  document.getElementById('authScreen').classList.remove('hidden');
+}
+
+// === "Neue Aufgabe" Picker ===
+function syncCreateDeptUI() {
+  const deptRow = document.getElementById('createDeptRow');
+  const deptSel = document.getElementById('createDeptSelect');
+  const addDeptBtn = document.getElementById('createAddDeptBtn');
+  const hasDepts = populateDeptSelect(deptSel, createDeptFilter, { list: allMitarbeiter });
+
+  if (!hasDepts) {
+    createDeptFilter = 'alle';
+    deptRow.classList.add('hidden');
+    addDeptBtn.classList.add('hidden');
+    return;
+  }
+
+  deptRow.classList.remove('hidden');
+  if (createDeptFilter !== 'alle') {
+    const count = allMitarbeiter.filter(m => getDeptKey(m.abteilung) === createDeptFilter).length;
+    addDeptBtn.textContent = `+ Abteilung (${count})`;
+    addDeptBtn.classList.remove('hidden');
+  } else {
+    addDeptBtn.classList.add('hidden');
+  }
+}
+
+function renderCreateChips() {
+  const chipsEl = document.getElementById('createSelectedChips');
+  const countEl = document.getElementById('assigneeCount');
+  const footerCount = document.getElementById('createPickerFooterCount');
+  const clearBtn = document.getElementById('createChipsClearBtn');
+  if (!chipsEl || !currentUser) return;
+
+  createSelectedIds = new Set(
+    Array.from(createSelectedIds).filter(id => allMitarbeiter.some(m => Number(m.id) === Number(id))).map(Number)
+  );
+  const count = createSelectedIds.size;
+  if (countEl) countEl.textContent = `(${count})`;
+  if (footerCount) footerCount.textContent = `${count} ausgewählt`;
+  if (clearBtn) clearBtn.classList.toggle('hidden', count === 0 || (count === 1 && createSelectedIds.has(Number(currentUser.id))));
+
+  if (count === 0) {
+    chipsEl.innerHTML = `<span class="create-chips-empty">Bitte mindestens eine Person auswählen.</span>`;
+    return;
+  }
+
+  const empMap = getMitarbeiterMap();
+  chipsEl.innerHTML = Array.from(createSelectedIds).map(id => {
+    const m = empMap.get(Number(id));
+    if (!m) return '';
+    return `
+      <span class="selected-emp-chip">
+        <span class="chip-name">${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}</span>
+        <button type="button" class="chip-remove" onclick="removeCreateAssignee(${Number(m.id)}, event)" title="Entfernen">×</button>
+      </span>
+    `;
+  }).join('');
+}
+
+function renderCreatePickerList() {
+  const listEl = document.getElementById('createAssigneeList');
+  if (!listEl || !currentUser) return;
+  const selfId = Number(currentUser.id);
+  const matches = allMitarbeiter.filter(m => {
+    if (createDeptFilter !== 'alle' && getDeptKey(m.abteilung) !== createDeptFilter) return false;
+    return matchesSearchTokens(createSearch, `${m.vorname} ${m.nachname} ${m.email || ''} ${m.abteilung || ''}`);
+  });
+
+  matches.sort((a, b) => {
+    const aSelf = Number(a.id) === selfId ? 0 : 1;
+    const bSelf = Number(b.id) === selfId ? 0 : 1;
+    if (aSelf !== bSelf) return aSelf - bSelf;
+    return `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de');
+  });
+
+  if (matches.length === 0) {
+    listEl.innerHTML = `<div class="picker-empty">Keine Mitarbeiter gefunden.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = matches.slice(0, MAX_PICKER_ROWS).map(m =>
+    renderAssigneeCheckboxRow({
+      employee: m,
+      isChecked: createSelectedIds.has(Number(m.id)),
+      subText: [m.abteilung || '', Number(m.id) === selfId ? 'Du' : ''].filter(Boolean).join(' · '),
+      onChangeCode: `toggleCreateAssignee(${Number(m.id)}, this.checked, this)`
+    })
+  ).join('') + renderPickerTruncNote(matches.length);
+}
+
+function toggleCreatePicker(event) {
+  if (event) event.stopPropagation();
+  createPickerOpen = !createPickerOpen;
+  document.getElementById('createAssigneePanel').classList.toggle('hidden', !createPickerOpen);
+  document.getElementById('createPickerTrigger').classList.toggle('is-open', createPickerOpen);
+  if (createPickerOpen) {
+    syncCreateDeptUI();
+    renderCreatePickerList();
+    if (canAutoFocusSearch()) setTimeout(() => document.getElementById('createAssigneeSearch')?.focus(), 10);
+  }
+}
+
+function closeCreatePicker() {
+  createPickerOpen = false;
+  document.getElementById('createAssigneePanel')?.classList.add('hidden');
+  document.getElementById('createPickerTrigger')?.classList.remove('is-open');
+}
+
+function onCreateSearchInput(val) {
+  createSearch = val;
+  document.getElementById('createSearchClearBtn')?.classList.toggle('hidden', !val);
+  renderCreatePickerList();
+}
+
+function clearCreateSearch() {
+  createSearch = '';
+  const input = document.getElementById('createAssigneeSearch');
+  if (input) { input.value = ''; input.focus(); }
+  document.getElementById('createSearchClearBtn')?.classList.add('hidden');
+  renderCreatePickerList();
+}
+
+function onCreateDeptChange(val) {
+  createDeptFilter = val || 'alle';
+  syncCreateDeptUI();
+  renderCreatePickerList();
+}
+
+function addCreateSelectedDept() {
+  if (createDeptFilter === 'alle') return;
+  const targets = allMitarbeiter
+    .filter(m => getDeptKey(m.abteilung) === createDeptFilter)
+    .map(m => Number(m.id));
+  const additions = targets.filter(id => !createSelectedIds.has(id));
+  if (additions.length === 0) return showToast('Alle Personen dieser Abteilung sind bereits ausgewählt.');
+  if (additions.length > BULK_CONFIRM_THRESHOLD &&
+      !confirm(`Wirklich ${additions.length} weitere Personen aus „${getDeptLabel(createDeptFilter)}“ hinzufügen?`)) return;
+  additions.forEach(id => createSelectedIds.add(id));
+  renderCreateChips();
+  renderCreatePickerList();
+}
+
+function toggleCreateAssignee(empId, checked, checkboxEl) {
+  const idNum = Number(empId);
+  if (checked) createSelectedIds.add(idNum);
+  else createSelectedIds.delete(idNum);
+  const row = checkboxEl?.closest('label');
+  if (row) {
+    row.classList.toggle('is-checked', checked);
+    row.querySelector('.emp-avatar')?.classList.toggle('is-selected', checked);
+  }
+  renderCreateChips();
+}
+
+function removeCreateAssignee(empId, event) {
+  if (event) event.stopPropagation();
+  createSelectedIds.delete(Number(empId));
+  renderCreateChips();
+  if (createPickerOpen) renderCreatePickerList();
+}
+
+function setCreateAssigneesMode(mode) {
+  if (!currentUser) return;
+  const selfId = Number(currentUser.id);
+  if (mode === 'clear') {
+    createSelectedIds = new Set();
+  } else if (mode === 'self') {
+    createSelectedIds = new Set([selfId]);
+  } else {
+    const targets = allMitarbeiter
+      .filter(m => (mode === 'all' || Number(m.id) !== selfId) &&
+        (createDeptFilter === 'alle' || getDeptKey(m.abteilung) === createDeptFilter))
+      .map(m => Number(m.id));
+    if (targets.length > BULK_CONFIRM_THRESHOLD &&
+        !confirm(`Aufgabe wirklich an alle ${targets.length} Personen zuweisen?`)) return;
+    createSelectedIds = new Set(targets);
+  }
+  renderCreateChips();
+  if (createPickerOpen) renderCreatePickerList();
+}
+
+async function refreshMitarbeiter() {
+  if (!currentUser || currentUser.rolle !== 'vorgesetzter') return false;
+  const fresh = await apiFetch('/api/mitarbeiter');
+  const snap = JSON.stringify(fresh);
+  if (snap === lastMitarbeiterSnapshot) return false;
+  allMitarbeiter = fresh;
+  lastMitarbeiterSnapshot = snap;
+  return true;
+}
+
+// === Reiter-Navigation (Meine Aufgaben | Mitarbeiter | Kalender) ===
+function updateViewTabsUI() {
+  if (!currentUser) return;
+  const isBoss = currentUser.rolle === 'vorgesetzter';
+  const isMine = activeView === 'mine';
+  const isEmp = activeView === 'employees';
+  const isCal = activeView === 'calendar';
+
+  const mineBtn = document.getElementById('tabViewMine');
+  const empBtn = document.getElementById('tabViewEmployees');
+  const calBtn = document.getElementById('tabViewCalendar');
+
+  mineBtn.classList.toggle('active', isMine);
+  mineBtn.setAttribute('aria-selected', String(isMine));
+  empBtn.classList.toggle('hidden', !isBoss);
+  empBtn.classList.toggle('active', isEmp);
+  empBtn.setAttribute('aria-selected', String(isEmp));
+  calBtn.classList.toggle('active', isCal);
+  calBtn.setAttribute('aria-selected', String(isCal));
+
+  document.getElementById('tasksWorkspace').classList.toggle('hidden', isCal);
+  document.getElementById('calendarWorkspace').classList.toggle('hidden', !isCal);
+  document.getElementById('employeeFilterBar').classList.toggle('hidden', !isEmp);
+  if (!isEmp) closeEmpFilterDropdown();
+}
+
+function setActiveView(view) {
+  if (!currentUser) return;
+  const isBoss = currentUser.rolle === 'vorgesetzter';
+  const prevView = activeView;
+  if (view === 'employees' && !isBoss) return;
+  activeView = (view === 'calendar' || view === 'employees') ? view : 'mine';
+
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+
+  // Übernimmt die ausgewählte Person nahtlos von "Mitarbeiter" in den Kalender
+  if (activeView === 'calendar' && prevView === 'employees' && isBoss) {
+    calScope = 'employees';
+    calSelectedDept = selectedDeptFilter;
+    calSelectedEmpId = selectedEmployeeId;
+  }
+
+  updateViewTabsUI();
+  renderTasks();
+  if (activeView === 'calendar') renderCalendar();
+
+  if (isBoss && (activeView === 'employees' || activeView === 'calendar')) {
+    refreshMitarbeiter()
+      .then(changed => {
+        if (changed && currentUser) {
+          renderCreateChips();
+          syncCreateDeptUI();
+          if (createPickerOpen) renderCreatePickerList();
+          if (activeView === 'calendar') renderCalendar();
+          else if (openPopoverTaskId === null) renderTasks();
+        }
+      })
+      .catch(() => {});
+  }
+}
+
+// === Mitarbeiter-Verzeichnis & Filter im Reiter "Mitarbeiter" ===
+function buildEmployeeDirectory(employeeTasks) {
+  const empMap = new Map();
+  const selfId = Number(currentUser.id);
+
+  allMitarbeiter.forEach(m => {
+    const idNum = Number(m.id);
+    if (idNum !== selfId) {
+      empMap.set(idNum, {
+        id: idNum, vorname: m.vorname, nachname: m.nachname,
+        name: `${m.vorname} ${m.nachname}`, email: m.email || '',
+        abteilung: m.abteilung || '', deptKey: getDeptKey(m.abteilung),
+        isBoss: m.rolle === 'vorgesetzter', total: 0, open: 0
+      });
+    }
+  });
+
+  employeeTasks.forEach(t => {
+    const idNum = Number(t.empfaenger_id);
+    if (!empMap.has(idNum)) {
+      empMap.set(idNum, {
+        id: idNum, vorname: '', nachname: '', name: t.empfaenger_name || `ID ${idNum}`,
+        email: '', abteilung: '', deptKey: '__none__', isBoss: false, total: 0, open: 0
+      });
+    }
+    const entry = empMap.get(idNum);
+    entry.total += 1;
+    if (t.status !== 'erledigt') entry.open += 1;
+  });
+  return empMap;
+}
+
+function renderEmployeeFilterControls(employeeTasks) {
+  lastEmployeeTasksCache = employeeTasks;
+  const empMap = buildEmployeeDirectory(employeeTasks);
+  const deptSel = document.getElementById('empFilterDeptSelect');
+  const hasRealDepts = populateDeptSelect(deptSel, selectedDeptFilter, {
+    list: allMitarbeiter, tasksList: employeeTasks, empMap: getMitarbeiterMap()
+  });
+  if (!hasRealDepts) selectedDeptFilter = 'alle';
+
+  if (selectedEmployeeId !== 'alle') {
+    const sel = empMap.get(Number(selectedEmployeeId));
+    if (!sel || (selectedDeptFilter !== 'alle' && sel.deptKey !== selectedDeptFilter)) {
+      selectedEmployeeId = 'alle';
+    }
+  }
+
+  const deptTasks = selectedDeptFilter === 'alle'
+    ? employeeTasks
+    : employeeTasks.filter(t => empMap.get(Number(t.empfaenger_id))?.deptKey === selectedDeptFilter);
+
+  const scopedTasks = selectedEmployeeId === 'alle'
+    ? deptTasks
+    : deptTasks.filter(t => Number(t.empfaenger_id) === Number(selectedEmployeeId));
+
+  const trigger = document.getElementById('empFilterTrigger');
+  const triggerLabel = document.getElementById('empFilterTriggerLabel');
+  const triggerCount = document.getElementById('empFilterTriggerCount');
+  const triggerDot = document.getElementById('empFilterTriggerDot');
+
+  if (selectedEmployeeId !== 'alle') {
+    const sel = empMap.get(Number(selectedEmployeeId));
+    trigger.classList.add('has-selection');
+    triggerLabel.textContent = sel ? sel.name : getMitarbeiterName(selectedEmployeeId);
+    const openCnt = sel ? sel.open : scopedTasks.filter(t => t.status !== 'erledigt').length;
+    triggerCount.textContent = openCnt;
+    triggerDot.classList.toggle('hidden', openCnt === 0);
+  } else {
+    trigger.classList.remove('has-selection');
+    triggerLabel.textContent = selectedDeptFilter === 'alle' ? 'Alle Mitarbeiter' : `Alle · ${getDeptLabel(selectedDeptFilter)}`;
+    const openDept = deptTasks.filter(t => t.status !== 'erledigt').length;
+    triggerCount.textContent = openDept;
+    triggerDot.classList.toggle('hidden', openDept === 0);
+  }
+
+  document.getElementById('empFilterResetBtn').classList.toggle('hidden', selectedEmployeeId === 'alle' && selectedDeptFilter === 'alle');
+  const peopleCnt = new Set(scopedTasks.map(t => Number(t.empfaenger_id))).size;
+  const taskWord = scopedTasks.length === 1 ? 'Aufgabe' : 'Aufgaben';
+  document.getElementById('empFilterMeta').textContent = selectedEmployeeId === 'alle'
+    ? `${scopedTasks.length} ${taskWord} · ${peopleCnt} ${peopleCnt === 1 ? 'Person' : 'Personen'}`
+    : `${scopedTasks.length} ${taskWord}`;
+
+  if (empFilterDropdownOpen) renderEmpFilterDropdownList(empMap, deptTasks);
+}
+
+function renderEmpFilterDropdownList(empMap = null, deptTasks = null) {
+  const listEl = document.getElementById('empFilterList');
+  if (!listEl) return;
+  const map = empMap || buildEmployeeDirectory(lastEmployeeTasksCache);
+  const tasksInDept = deptTasks || (selectedDeptFilter === 'alle'
+    ? lastEmployeeTasksCache
+    : lastEmployeeTasksCache.filter(t => map.get(Number(t.empfaenger_id))?.deptKey === selectedDeptFilter));
+
+  const openAll = tasksInDept.filter(t => t.status !== 'erledigt').length;
+  const entries = Array.from(map.values()).filter(emp => {
+    if (selectedDeptFilter !== 'alle' && emp.deptKey !== selectedDeptFilter) return false;
+    if (empFilterOnlyOpen && emp.open === 0) return false;
+    return matchesSearchTokens(empFilterSearch, `${emp.name} ${emp.email} ${emp.abteilung}`);
+  });
+
+  entries.sort((a, b) => {
+    if ((b.open > 0) !== (a.open > 0)) return b.open - a.open;
+    if (b.open !== a.open) return b.open - a.open;
+    return a.name.localeCompare(b.name, 'de');
+  });
+
+  const showAllRow = !empFilterSearch.trim() && !empFilterOnlyOpen;
+  const allRow = showAllRow ? `
+    <button type="button" onclick="selectEmployeeFilter('alle')" class="emp-filter-option ${selectedEmployeeId === 'alle' ? 'active' : ''}" role="option">
+      <span class="emp-avatar ${selectedEmployeeId === 'alle' ? 'is-selected' : ''}">★</span>
+      <span class="emp-row-text">
+        <span class="emp-row-name">${escapeHtml(selectedDeptFilter === 'alle' ? 'Alle Mitarbeiter' : `Alle in ${getDeptLabel(selectedDeptFilter)}`)}</span>
+        <span class="emp-row-sub">${tasksInDept.length} gesamt</span>
+      </span>
+      <span class="emp-opt-stat ${openAll > 0 ? 'has-open' : ''}">${openAll} offen</span>
+    </button>
+  ` : '';
+
+  const visible = entries.slice(0, MAX_PICKER_ROWS);
+  const rows = visible.map(emp => {
+    const active = Number(selectedEmployeeId) === emp.id;
+    const stat = emp.open > 0 ? `${emp.open} offen` : (emp.total > 0 ? `${emp.total} erl.` : '0');
+    return `
+      <button type="button" onclick="selectEmployeeFilter(${emp.id})" class="emp-filter-option ${active ? 'active' : ''}" role="option">
+        <span class="emp-avatar ${active ? 'is-selected' : ''}">${escapeHtml(getInitials(emp.vorname, emp.nachname, emp.name))}</span>
+        <span class="emp-row-text">
+          <span class="emp-row-name">${escapeHtml(emp.name)}</span>
+          ${emp.abteilung || emp.isBoss ? `<span class="emp-row-sub">${escapeHtml([emp.abteilung || '', emp.isBoss ? 'Vorges.' : ''].filter(Boolean).join(' · '))}</span>` : ''}
+        </span>
+        <span class="emp-opt-stat ${emp.open > 0 ? 'has-open' : ''}">${stat}</span>
+      </button>
+    `;
+  }).join('');
+
+  listEl.innerHTML = allRow + rows +
+    (!showAllRow && visible.length === 0 ? '<div class="picker-empty">Keine passenden Mitarbeiter gefunden.</div>' : '') +
+    renderPickerTruncNote(entries.length);
+}
+
+function toggleEmpFilterDropdown(event) {
+  if (event) event.stopPropagation();
+  empFilterDropdownOpen = !empFilterDropdownOpen;
+  document.getElementById('empFilterDropdown').classList.toggle('hidden', !empFilterDropdownOpen);
+  document.getElementById('empFilterTrigger').setAttribute('aria-expanded', String(empFilterDropdownOpen));
+  if (empFilterDropdownOpen) {
+    renderEmpFilterDropdownList();
+    if (canAutoFocusSearch()) setTimeout(() => document.getElementById('empFilterSearch')?.focus(), 10);
+  }
+}
+
+function closeEmpFilterDropdown() {
+  empFilterDropdownOpen = false;
+  document.getElementById('empFilterDropdown')?.classList.add('hidden');
+  document.getElementById('empFilterTrigger')?.setAttribute('aria-expanded', 'false');
+}
+
+function onEmpFilterSearchInput(val) {
+  empFilterSearch = val;
+  document.getElementById('empFilterSearchClearBtn')?.classList.toggle('hidden', !val);
+  renderEmpFilterDropdownList();
+}
+
+function clearEmpFilterSearch() {
+  empFilterSearch = '';
+  const input = document.getElementById('empFilterSearch');
+  if (input) { input.value = ''; input.focus(); }
+  document.getElementById('empFilterSearchClearBtn')?.classList.add('hidden');
+  renderEmpFilterDropdownList();
+}
+
+function onEmpFilterOnlyOpenChange(checked) {
+  empFilterOnlyOpen = checked;
+  renderEmpFilterDropdownList();
+}
+
+function onEmpFilterDeptChange(val) {
+  selectedDeptFilter = val || 'alle';
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+  renderTasks();
+}
+
+function selectEmployeeFilter(empId) {
+  selectedEmployeeId = empId === 'alle' ? 'alle' : Number(empId);
+  closeEmpFilterDropdown();
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+  renderTasks();
+}
+
+function resetEmployeeFilters() {
+  selectedDeptFilter = 'alle';
+  selectedEmployeeId = 'alle';
+  empFilterSearch = '';
+  empFilterOnlyOpen = false;
+  const sInput = document.getElementById('empFilterSearch');
+  if (sInput) sInput.value = '';
+  document.getElementById('empFilterSearchClearBtn')?.classList.add('hidden');
+  const openCb = document.getElementById('empFilterOnlyOpen');
+  if (openCb) openCb.checked = false;
+  closeEmpFilterDropdown();
+  renderTasks();
+}
+
+// === Portal-Start & Aufgaben-CRUD ===
+async function enterPortal(user) {
+  currentUser = user;
+  activeView = 'mine';
+  selectedEmployeeId = 'alle';
+  selectedDeptFilter = 'alle';
+  createSelectedIds = new Set([Number(user.id)]);
+  createPickerOpen = false;
+  createSearch = '';
+  createDeptFilter = 'alle';
+  empFilterDropdownOpen = false;
+  empFilterSearch = '';
+  empFilterOnlyOpen = false;
+  lastTasksSnapshot = '';
+  lastMitarbeiterSnapshot = '';
+  knownTaskIds = new Set();
+  hasLoadedInitialTasks = false;
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+  popoverSearch = '';
+  popoverDeptFilter = 'alle';
+  resetCalendarState();
+
+  document.getElementById('authScreen').classList.add('hidden');
+  document.getElementById('appScreen').classList.remove('hidden');
+
+  const rolleLabel = user.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in';
+  document.getElementById('currentUserName').textContent = `${user.vorname} ${user.nachname}`;
+  document.getElementById('currentUserMeta').textContent = `${rolleLabel}${user.abteilung ? ' · ' + user.abteilung : ''}`;
+
+  const assigneeWrap = document.getElementById('assigneeWrapper');
+  if (user.rolle === 'vorgesetzter') {
+    assigneeWrap.classList.remove('hidden');
+    document.getElementById('taskFormHint').textContent = 'Für sich selbst oder mehrere Mitarbeiter erstellen';
+    await refreshMitarbeiter();
+    renderCreateChips();
+    syncCreateDeptUI();
+    closeCreatePicker();
+  } else {
+    assigneeWrap.classList.add('hidden');
+    allMitarbeiter = [];
+    document.getElementById('taskFormHint').textContent = 'Eigene Aufgabe festlegen';
+  }
+
+  updateViewTabsUI();
+  await loadTasks({ force: true });
+}
+
+async function loadTasks({ silent = false, force = false } = {}) {
+  if (!currentUser || isLoadingTasks) return;
+  if (silent && (openPopoverTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
+
+  isLoadingTasks = true;
+  try {
+    const freshTasks = await apiFetch('/api/aufgaben');
+    if (silent && (openPopoverTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
+
+    const nextSnapshot = JSON.stringify(freshTasks);
+    if (!force && nextSnapshot === lastTasksSnapshot) return;
+
+    tasks = freshTasks;
+    lastTasksSnapshot = nextSnapshot;
+    renderTasks({ animateNew: hasLoadedInitialTasks });
+    if (activeView === 'calendar') renderCalendar();
+    hasLoadedInitialTasks = true;
+  } catch (err) {
+    if (!silent) showToast(err.message, true);
+  } finally {
+    isLoadingTasks = false;
+  }
+}
+
+function formatDesc(command) {
+  const editor = document.getElementById('taskDesc');
+  editor.focus();
+  document.execCommand(command, false, null);
+}
+
+async function handleCreateTask(e) {
+  e.preventDefault();
+  const descEl = document.getElementById('taskDesc');
+  const cleanDesc = sanitizeRichHtmlClient(descEl.innerHTML);
+  const selectedIds = currentUser.rolle === 'vorgesetzter'
+    ? Array.from(createSelectedIds).map(Number).filter(n => Number.isInteger(n) && n > 0)
+    : [Number(currentUser.id)];
+
+  if (selectedIds.length === 0) return showToast('Bitte mindestens einen Mitarbeiter auswählen.', true);
+
+  const submitBtn = document.getElementById('createTaskBtn');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Speichert...';
+
+  try {
+    await apiFetch('/api/aufgaben', {
+      method: 'POST',
+      body: JSON.stringify({
+        titel: document.getElementById('taskTitle').value,
+        beschreibung: cleanDesc,
+        prioritaet: document.getElementById('taskPriority').value,
+        faellig_am: document.getElementById('taskDue').value || null,
+        zugewiesen_an_ids: selectedIds
+      })
+    });
+
+    document.getElementById('taskTitle').value = '';
+    descEl.innerHTML = '';
+    document.getElementById('taskDue').value = '';
+    if (currentUser.rolle === 'vorgesetzter') {
+      createSelectedIds = new Set([Number(currentUser.id)]);
+      createSearch = '';
+      createDeptFilter = 'alle';
+      const sEl = document.getElementById('createAssigneeSearch');
+      if (sEl) sEl.value = '';
+      document.getElementById('createSearchClearBtn')?.classList.add('hidden');
+      closeCreatePicker();
+      renderCreateChips();
+    }
+    await loadTasks({ force: true });
+    showToast(selectedIds.length > 1 ? `Aufgabe für ${selectedIds.length} Personen erstellt.` : 'Aufgabe gespeichert.');
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Aufgabe speichern';
+  }
+}
+
+async function toggleTaskStatus(id, currentStatus) {
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+  try {
+    await apiFetch(`/api/aufgaben/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status: currentStatus === 'erledigt' ? 'offen' : 'erledigt' })
+    });
+    await loadTasks({ force: true });
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function deleteTask(id) {
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+  try {
+    await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
+    await loadTasks({ force: true });
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+// === Karten-Popover ("Zugewiesen an") ===
+function buildPopoverListHtml(task) {
+  const taskIdNum = Number(task.id);
+  const matches = allMitarbeiter.filter(m => {
+    if (popoverDeptFilter !== 'alle' && getDeptKey(m.abteilung) !== popoverDeptFilter) return false;
+    return matchesSearchTokens(popoverSearch, `${m.vorname} ${m.nachname} ${m.email || ''} ${m.abteilung || ''}`);
+  });
+
+  matches.sort((a, b) => {
+    const aSel = popoverDraftIds.has(Number(a.id)) ? 0 : 1;
+    const bSel = popoverDraftIds.has(Number(b.id)) ? 0 : 1;
+    if (aSel !== bSel) return aSel - bSel;
+    return `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de');
+  });
+
+  if (matches.length === 0) return `<div class="picker-empty">Keine Mitarbeiter gefunden.</div>`;
+
+  return matches.slice(0, MAX_PICKER_ROWS).map(m => {
+    const empIdNum = Number(m.id);
+    const alreadyHas = empIdNum !== Number(task.empfaenger_id) && tasks.some(other =>
+      Number(other.id) !== taskIdNum && Number(other.empfaenger_id) === empIdNum &&
+      other.status !== 'erledigt' && other.titel === task.titel &&
+      (other.beschreibung || '') === (task.beschreibung || '') &&
+      other.auftraggeber_name === task.auftraggeber_name
+    );
+    return renderAssigneeCheckboxRow({
+      employee: m,
+      isChecked: popoverDraftIds.has(empIdNum),
+      subText: m.abteilung || '',
+      extraTagHtml: alreadyHas ? `<span class="assignee-exists-tag">hat schon</span>` : '',
+      onChangeCode: `togglePopoverDraft(${empIdNum}, this.checked, this)`
+    });
+  }).join('') + renderPickerTruncNote(matches.length);
+}
+
+function toggleAssigneePopover(taskId, event) {
+  event.stopPropagation();
+  if (isSavingReassign) return;
+  closeEmpFilterDropdown();
+  const numericId = Number(taskId);
+  if (openPopoverTaskId === numericId) return closeAssigneePopover();
+
+  const task = tasks.find(t => Number(t.id) === numericId);
+  openPopoverTaskId = numericId;
+  popoverDraftIds = new Set(task ? [Number(task.empfaenger_id)] : []);
+  popoverSearch = '';
+  popoverDeptFilter = 'alle';
+  renderTasks();
+  if (canAutoFocusSearch()) setTimeout(() => document.getElementById(`popoverSearch-${numericId}`)?.focus(), 10);
+}
+
+function onPopoverSearchInput(taskId, val) {
+  popoverSearch = val;
+  const task = tasks.find(t => Number(t.id) === Number(taskId));
+  const listEl = document.getElementById(`popoverList-${taskId}`);
+  if (task && listEl) listEl.innerHTML = buildPopoverListHtml(task);
+}
+
+function onPopoverDeptChange(taskId, val) {
+  popoverDeptFilter = val || 'alle';
+  const task = tasks.find(t => Number(t.id) === Number(taskId));
+  const listEl = document.getElementById(`popoverList-${taskId}`);
+  if (task && listEl) listEl.innerHTML = buildPopoverListHtml(task);
+}
+
+function togglePopoverDraft(empId, checked, checkboxEl) {
+  const idNum = Number(empId);
+  if (checked) popoverDraftIds.add(idNum);
+  else popoverDraftIds.delete(idNum);
+  const row = checkboxEl?.closest('label');
+  if (row) {
+    row.classList.toggle('is-checked', checked);
+    row.querySelector('.emp-avatar')?.classList.toggle('is-selected', checked);
+  }
+  const countEl = document.getElementById(`popoverCount-${openPopoverTaskId}`);
+  if (countEl) countEl.textContent = `${popoverDraftIds.size} ausgew.`;
+}
+
+function closeAssigneePopover(event) {
+  if (event) event.stopPropagation();
+  if (isSavingReassign) return;
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+  popoverSearch = '';
+  popoverDeptFilter = 'alle';
+  renderTasks();
+}
+
+async function saveReassign(taskId, event) {
+  event.stopPropagation();
+  if (isSavingReassign) return;
+  const numericTaskId = Number(taskId);
+  const selectedIds = Array.from(popoverDraftIds).map(Number).filter(n => Number.isInteger(n) && n > 0);
+  if (selectedIds.length === 0) return showToast('Bitte mindestens einen Mitarbeiter auswählen.', true);
+
+  const saveBtn = document.querySelector(`#popover-${numericTaskId} button.popover-save`);
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = 'Speichert...'; }
+  isSavingReassign = true;
+
+  try {
+    const result = await apiFetch(`/api/aufgaben/${numericTaskId}/zuweisen`, {
+      method: 'PATCH',
+      body: JSON.stringify({ zugewiesen_an_ids: selectedIds })
+    });
+    openPopoverTaskId = null;
+    popoverDraftIds = new Set();
+    popoverSearch = '';
+    popoverDeptFilter = 'alle';
+    isSavingReassign = false;
+    await loadTasks({ force: true });
+
+    const parts = [];
+    if (result?.transferred_to_id) parts.push(`Übertragen an: ${getMitarbeiterName(result.transferred_to_id)}`);
+    if (Array.isArray(result?.created_for_ids) && result.created_for_ids.length > 0) {
+      parts.push(`Zusätzlich gesendet an: ${result.created_for_ids.map(getMitarbeiterName).join(', ')}`);
+    }
+    if (Array.isArray(result?.skipped_existing_ids) && result.skipped_existing_ids.length > 0) {
+      parts.push(`Bereits offen bei: ${result.skipped_existing_ids.map(getMitarbeiterName).join(', ')}`);
+    }
+    showToast(parts.length > 0 ? parts.join(' · ') : 'Zuweisung aktualisiert.');
+  } catch (err) {
+    showToast(err.message, true);
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = 'Speichern'; }
+  } finally {
+    isSavingReassign = false;
+  }
+}
+
+// === Filter & Rendering ===
+function setFilter(f) {
+  currentFilter = f;
+  openPopoverTaskId = null;
+  popoverDraftIds = new Set();
+  ['alle', 'offen', 'vorgesetzter', 'selbst', 'erledigt'].forEach(key => {
+    const btn = document.getElementById('f-' + key);
+    if (btn) btn.className = key === f ? 'filter-pill active' : 'filter-pill';
+  });
+  renderTasks();
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '–';
+  return new Date(iso).toLocaleString('de-DE', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+  }) + ' Uhr';
+}
+
+function renderTasks({ animateNew = false } = {}) {
+  if (!currentUser) return;
+  const visibleTasks = getVisibleTasks();
+  const isBoss = currentUser.rolle === 'vorgesetzter';
+  const selfId = Number(currentUser.id);
+
+  // Badges für alle Reiter aktualisieren
+  const mineTasks = isBoss ? visibleTasks.filter(t => Number(t.empfaenger_id) === selfId) : visibleTasks;
+  const mineOpen = mineTasks.filter(t => t.status !== 'erledigt').length;
+  const mineBadge = document.getElementById('tabMineCount');
+  mineBadge.textContent = mineOpen;
+  mineBadge.classList.toggle('has-open', mineOpen > 0);
+
+  const calOpen = visibleTasks.filter(t => t.status !== 'erledigt' && parseLocalDateKey(t.faellig_am) !== null && (!isBoss || Number(t.empfaenger_id) === selfId)).length;
+  const calBadge = document.getElementById('tabCalendarCount');
+  calBadge.textContent = calOpen;
+  calBadge.classList.toggle('has-open', calOpen > 0);
+
+  let scopedTasks = mineTasks;
+  if (isBoss) {
+    const employeeTasks = visibleTasks.filter(t => Number(t.empfaenger_id) !== selfId);
+    const empOpen = employeeTasks.filter(t => t.status !== 'erledigt').length;
+    const empBadge = document.getElementById('tabEmployeesCount');
+    empBadge.textContent = empOpen;
+    empBadge.classList.toggle('has-open', empOpen > 0);
+
+    if (activeView === 'employees') {
+      renderEmployeeFilterControls(employeeTasks);
+      const empMap = getMitarbeiterMap();
+      scopedTasks = employeeTasks.filter(t => {
+        if (selectedDeptFilter !== 'alle') {
+          const m = empMap.get(Number(t.empfaenger_id));
+          if (getDeptKey(m ? m.abteilung : '') !== selectedDeptFilter) return false;
+        }
+        return selectedEmployeeId === 'alle' || Number(t.empfaenger_id) === Number(selectedEmployeeId);
+      });
+    }
+  }
+
+  document.getElementById('kpiTotal').textContent = scopedTasks.length;
+  document.getElementById('kpiOpen').textContent = scopedTasks.filter(t => t.status !== 'erledigt').length;
+  document.getElementById('kpiAssigned').textContent = scopedTasks.filter(t => t.herkunft_typ === 'vom_vorgesetzten').length;
+  document.getElementById('kpiDone').textContent = scopedTasks.filter(t => t.status === 'erledigt').length;
+
+  const filtered = scopedTasks.filter(t => {
+    if (currentFilter === 'offen') return t.status !== 'erledigt';
+    if (currentFilter === 'erledigt') return t.status === 'erledigt';
+    if (currentFilter === 'vorgesetzter') return t.herkunft_typ === 'vom_vorgesetzten';
+    if (currentFilter === 'selbst') return t.herkunft_typ === 'selbst_festgelegt';
+    return true;
+  });
+
+  const listEl = document.getElementById('taskList');
+  if (filtered.length === 0) {
+    let emptyText = 'Keine Aufgaben in dieser Ansicht vorhanden.';
+    if (isBoss && activeView === 'employees') {
+      emptyText = selectedEmployeeId !== 'alle'
+        ? `Keine Aufgaben für ${getMitarbeiterName(selectedEmployeeId)} in dieser Ansicht vorhanden.`
+        : 'Keine Mitarbeiter-Aufgaben in dieser Ansicht vorhanden.';
+    } else if (isBoss && activeView === 'mine') {
+      emptyText = 'Du hast derzeit keine eigenen Aufgaben in dieser Ansicht.';
+    }
+    listEl.innerHTML = `<div class="bg-white border border-sandBorder rounded-2xl p-8 text-center text-sm text-muted">${escapeHtml(emptyText)}</div>`;
+    knownTaskIds = new Set(tasks.map(t => Number(t.id)));
+    return;
+  }
+
+  const realDepts = getRealDepartmentsFromList(allMitarbeiter);
+  const showPopoverDept = realDepts.length > 0;
+  const popoverDeptOptions = ['alle', ...realDepts];
+  if (showPopoverDept && hasUnassignedInList(allMitarbeiter)) popoverDeptOptions.push('__none__');
+
+  const prioColors = {
+    hoch: 'bg-red-50 text-red-700 border-red-200',
+    mittel: 'bg-amber-50 text-amber-800 border-amber-200',
+    niedrig: 'bg-stone-100 text-stone-600 border-stone-200'
+  };
+
+  listEl.innerHTML = filtered.map(t => {
+    const taskIdNum = Number(t.id);
+    const isDone = t.status === 'erledigt';
+    const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
+    const canDelete = isBoss || !isBossTask;
+    const isPopoverOpen = openPopoverTaskId === taskIdNum;
+    const isNewCard = animateNew && !knownTaskIds.has(taskIdNum);
+    const safeDescHtml = t.beschreibung ? sanitizeRichHtmlClient(t.beschreibung) : '';
+    const prioClass = Object.hasOwn(prioColors, t.prioritaet) ? prioColors[t.prioritaet] : prioColors.mittel;
+    const dueKey = parseLocalDateKey(t.faellig_am);
+    const dueText = dueKey ? new Date(dueKey + 'T12:00:00').toLocaleDateString('de-DE') : 'Keine Frist';
+
+    const assigneeBlock = isBoss && allMitarbeiter.length > 0
+      ? `
+        <span class="assignee-popover-wrap">
+          <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-trigger">
+            ${escapeHtml(t.empfaenger_name)} <span class="picker-caret">▾</span>
+          </button>
+          ${isPopoverOpen ? `
+            <div id="popover-${taskIdNum}" class="assignee-popover" onclick="event.stopPropagation()">
+              <div style="font-size:11px;font-weight:600;color:#6e6e73;margin:0 2px 6px;">Übertragen oder zusätzlich senden:</div>
+              ${showPopoverDept ? `
+                <select onchange="onPopoverDeptChange(${taskIdNum}, this.value)" class="picker-dept-select" aria-label="Abteilung filtern">
+                  ${popoverDeptOptions.map(k => `<option value="${escapeHtml(k)}" ${k === popoverDeptFilter ? 'selected' : ''}>${escapeHtml(getDeptLabel(k))}</option>`).join('')}
+                </select>
+              ` : ''}
+              <div class="picker-search-wrap" style="margin-bottom:6px;">
+                <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input id="popoverSearch-${taskIdNum}" type="text" autocomplete="off" value="${escapeHtml(popoverSearch)}" placeholder="Mitarbeiter suchen…" oninput="onPopoverSearchInput(${taskIdNum}, this.value)" class="picker-search-input" />
+              </div>
+              <div id="popoverList-${taskIdNum}" style="max-height:185px;overflow-y:auto;">${buildPopoverListHtml(t)}</div>
+              <div class="create-picker-footer">
+                <span id="popoverCount-${taskIdNum}">${popoverDraftIds.size} ausgew.</span>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" onclick="closeAssigneePopover(event)" class="popover-cancel">Abbrechen</button>
+                  <button type="button" onclick="saveReassign(${taskIdNum}, event)" class="popover-save">Speichern</button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
+        </span>
+      `
+      : `<strong class="text-ink">${escapeHtml(t.empfaenger_name)}</strong>`;
+
+    return `
+      <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${isPopoverOpen ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center text-[11px] font-semibold px-2.5 py-0.5 rounded-full ${isBossTask ? 'bg-bronze/15 text-bronze border border-bronze/30' : 'bg-sage/15 text-sage border border-sage/30'}">
+                ${isBossTask ? 'Vom Vorgesetzten erteilt' : 'Selbst festgelegt'}
+              </span>
+              <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border ${prioClass}">
+                Priorität: ${escapeHtml(t.prioritaet)}
+              </span>
+            </div>
+            <h3 class="font-serif text-lg font-medium ${isDone ? 'line-through text-subtle' : 'text-ink'}">${escapeHtml(t.titel)}</h3>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="toggleTaskStatus(${taskIdNum}, '${isDone ? 'erledigt' : 'offen'}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
+              ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
+            </button>
+            ${canDelete ? `<button type="button" onclick="deleteTask(${taskIdNum})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
+          </div>
+        </div>
+        ${safeDescHtml ? `<div class="task-desc-content text-sm text-muted mt-2 leading-relaxed">${safeDescHtml}</div>` : ''}
+        <div class="mt-4 pt-3 border-t border-sandBorder grid sm:grid-cols-2 gap-2 text-xs text-muted">
+          <div><span class="text-subtle">Erteilt von:</span> <strong class="text-ink">${escapeHtml(t.auftraggeber_name)}</strong> (${t.auftraggeber_rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})</div>
+          <div><span class="text-subtle">Zugewiesen an:</span> ${assigneeBlock}</div>
+          <div><span class="text-subtle">Erteilt am:</span> <strong class="text-ink">${formatDateTime(t.erteilt_am)}</strong></div>
+          <div>${isDone && t.erledigt_am ? `<span class="text-sage font-semibold">Erledigt am: ${formatDateTime(t.erledigt_am)}</span>` : `<span class="text-subtle">Fällig am:</span> <strong class="text-ink">${escapeHtml(dueText)}</strong>`}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  knownTaskIds = new Set(tasks.map(t => Number(t.id)));
+}
+
+// === Globale Listener ===
+document.addEventListener('click', (e) => {
+  if (openPopoverTaskId !== null && !isSavingReassign && !e.target.closest('.assignee-popover-wrap')) {
+    closeAssigneePopover();
+  }
+  if (empFilterDropdownOpen && !e.target.closest('#empFilterComboboxWrap')) {
+    closeEmpFilterDropdown();
+  }
+  if (createPickerOpen && !e.target.closest('#assigneeWrapper')) {
+    closeCreatePicker();
+  }
+  if (calNoDateOpen && !e.target.closest('.cal-nodate-wrap')) {
+    closeCalNoDatePopover();
+  }
+  if (calEmpDropdownOpen && !e.target.closest('#calEmpWrap')) {
+    closeCalEmpDropdown();
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (calDetailTaskId !== null || !document.getElementById('calCreateModal')?.classList.contains('hidden')) {
+    closeCalDetailModal();
+    closeCalCreateModal();
+  } else if (calNoDateOpen) {
+    closeCalNoDatePopover();
+  } else if (calEmpDropdownOpen) {
+    closeCalEmpDropdown();
+  } else if (openPopoverTaskId !== null && !isSavingReassign) {
+    closeAssigneePopover();
+  } else if (empFilterDropdownOpen) {
+    closeEmpFilterDropdown();
+  } else if (createPickerOpen) {
+    closeCreatePicker();
+  }
+});
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && currentUser &&
+      openPopoverTaskId === null && !isSavingReassign && !empFilterDropdownOpen && !isCalendarBlockingRefresh()) {
+    loadTasks({ silent: true });
+  }
+});
+
+// === Start ===
+(async function init() {
+  try {
+    const abteilungen = await apiFetch('/api/abteilungen');
+    document.getElementById('regAbteilung').innerHTML =
+      '<option value="">Abteilung wählen...</option>' +
+      abteilungen.map(a => `<option value="${Number(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+  } catch (_) {}
+
+  const savedUser = sessionStorage.getItem('becker_user');
+  if (savedUser && getToken()) {
+    await enterPortal(JSON.parse(savedUser));
+  }
+})();
