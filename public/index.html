@@ -962,39 +962,33 @@
           </button>
         </form>
 
-        <!-- Register Form -->
+        <!-- Register Form (Rolle immer serverseitig als Mitarbeiter vergeben) -->
         <form id="registerForm" onsubmit="handleRegister(event)" class="hidden space-y-3.5">
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-muted mb-1">Vorname</label>
-              <input id="regVorname" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+              <input id="regVorname" type="text" required maxlength="80" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
             </div>
             <div>
               <label class="block text-xs font-semibold text-muted mb-1">Nachname</label>
-              <input id="regNachname" type="text" required class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+              <input id="regNachname" type="text" required maxlength="80" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
             </div>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-muted mb-1">E-Mail</label>
-            <input id="regEmail" type="email" required placeholder="vorname.nachname@becker-solingen.de" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+            <label class="block text-xs font-semibold text-muted mb-1">Geschäftliche E-Mail</label>
+            <input id="regEmail" type="email" required maxlength="160" placeholder="vorname.nachname@becker-solingen.de" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
           </div>
-          <div class="grid grid-cols-2 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-muted mb-1">Rolle</label>
-              <select id="regRolle" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
-                <option value="mitarbeiter">Mitarbeiter/in</option>
-                <option value="vorgesetzter">Vorgesetzte/r</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-muted mb-1">Abteilung</label>
-              <select id="regAbteilung" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm"></select>
-            </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1">Abteilung</label>
+            <select id="regAbteilung" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm"></select>
           </div>
           <div>
             <label class="block text-xs font-semibold text-muted mb-1">Passwort vergeben</label>
-            <input id="regPassword" type="password" required minlength="6" placeholder="Mindestens 6 Zeichen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+            <input id="regPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="Mindestens 8 Zeichen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
           </div>
+          <p class="text-[11px] text-subtle leading-snug">
+            Neue Konten starten automatisch als Mitarbeiter/in. Vorgesetzten-Rechte werden intern vergeben.
+          </p>
           <button type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition">
             Konto anlegen &amp; starten →
           </button>
@@ -1054,7 +1048,7 @@
           <form onsubmit="handleCreateTask(event)" class="space-y-4">
             <div>
               <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
-              <input id="taskTitle" type="text" required placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm focus:outline-none focus:border-bronze" />
+              <input id="taskTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm focus:outline-none focus:border-bronze" />
             </div>
 
             <div>
@@ -1088,10 +1082,8 @@
                 </div>
               </div>
 
-              <!-- Nur die ausgewählten Personen werden kompakt als Chips angezeigt -->
               <div id="createSelectedChips"></div>
 
-              <!-- Auslöser zum Suchen & Hinzufügen -->
               <button type="button" id="createPickerTrigger" onclick="toggleCreatePicker(event)" class="create-picker-trigger">
                 <span class="inline-flex items-center gap-2">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1103,7 +1095,6 @@
                 <span style="font-size:10px;opacity:.65;">▾</span>
               </button>
 
-              <!-- Ausklappbares Such-Panel -->
               <div id="createAssigneePanel" class="hidden">
                 <div id="createDeptRow" class="create-dept-row hidden">
                   <select id="createDeptSelect" onchange="onCreateDeptChange(this.value)" class="picker-dept-select" aria-label="Abteilung filtern"></select>
@@ -1253,6 +1244,12 @@
     const MAX_PICKER_ROWS = 80;
     const BULK_CONFIRM_THRESHOLD = 15;
 
+    const ALLOWED_DESC_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'br', 'p', 'div']);
+    const DROP_DESC_TAGS = new Set([
+      'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
+      'noscript', 'template', 'head', 'textarea', 'title', 'xmp', 'noembed', 'noframes', 'plaintext'
+    ]);
+
     let currentUser = null;
     let tasks = [];
     let currentFilter = 'alle';
@@ -1303,6 +1300,43 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    // Clientseitiger Allowlist-Sanitizer gegen Stored XSS (ergänzt den Server-Sanitizer)
+    function sanitizeRichHtmlClient(raw) {
+      if (raw == null || raw === '') return '';
+      const doc = new DOMParser().parseFromString(String(raw), 'text/html');
+
+      function walk(node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          return escapeHtml(node.nodeValue || '');
+        }
+        if (node.nodeType !== Node.ELEMENT_NODE) {
+          return '';
+        }
+        const tag = node.tagName.toLowerCase();
+        if (DROP_DESC_TAGS.has(tag)) {
+          return '';
+        }
+        let inner = '';
+        for (const child of node.childNodes) {
+          inner += walk(child);
+        }
+        if (tag === 'br') return '<br>';
+        if (ALLOWED_DESC_TAGS.has(tag)) return `<${tag}>${inner}</${tag}>`;
+        return inner;
+      }
+
+      let html = '';
+      for (const child of doc.body.childNodes) {
+        html += walk(child);
+      }
+      const textCheck = html
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/\u00a0/g, ' ')
+        .trim();
+      return textCheck.length > 0 ? html : '';
     }
 
     function showToast(msg, isError = false) {
@@ -1470,7 +1504,6 @@
             vorname: document.getElementById('regVorname').value,
             nachname: document.getElementById('regNachname').value,
             email: document.getElementById('regEmail').value,
-            rolle: document.getElementById('regRolle').value,
             abteilung_id: document.getElementById('regAbteilung').value || null,
             passwort: document.getElementById('regPassword').value
           })
@@ -1588,7 +1621,6 @@
         return matchesSearchTokens(createSearch, hay);
       });
 
-      // Eigener Account zuerst, dann alphabetisch (stabile Reihenfolge verhindert Springen beim Klick)
       matches.sort((a, b) => {
         const aSelf = Number(a.id) === selfId ? 0 : 1;
         const bSelf = Number(b.id) === selfId ? 0 : 1;
@@ -1852,7 +1884,6 @@
         selectedDeptFilter = 'alle';
       }
 
-      // Falls gewählte Person nicht mehr zur Abteilung gehört, Auswahl zurücksetzen
       if (selectedEmployeeId !== 'alle') {
         const sel = empMap.get(Number(selectedEmployeeId));
         if (!sel || (selectedDeptFilter !== 'alle' && sel.deptKey !== selectedDeptFilter)) {
@@ -1860,7 +1891,6 @@
         }
       }
 
-      // Scoped Tasks für Zähler im Trigger & Meta-Text
       const deptTasks = selectedDeptFilter === 'alle'
         ? employeeTasks
         : employeeTasks.filter(t => empMap.get(Number(t.empfaenger_id))?.deptKey === selectedDeptFilter);
@@ -1929,7 +1959,6 @@
         return matchesSearchTokens(empFilterSearch, hay);
       });
 
-      // Offene Aufgaben zuerst, dann erledigte, dann ohne Aufgaben – jeweils alphabetisch
       entries.sort((a, b) => {
         if ((b.open > 0) !== (a.open > 0)) return b.open - a.open;
         if (b.open !== a.open) return b.open - a.open;
@@ -2145,7 +2174,7 @@
     async function handleCreateTask(e) {
       e.preventDefault();
       const descEl = document.getElementById('taskDesc');
-      const cleanDesc = descEl.innerText.trim() ? descEl.innerHTML : '';
+      const cleanDesc = sanitizeRichHtmlClient(descEl.innerHTML);
 
       const selectedIds = currentUser.rolle === 'vorgesetzter'
         ? Array.from(createSelectedIds).map(Number).filter(n => Number.isInteger(n) && n > 0)
@@ -2241,7 +2270,6 @@
         return matchesSearchTokens(popoverSearch, hay);
       });
 
-      // Aktuellen Empfänger und bereits Ausgewählte oben halten
       matches.sort((a, b) => {
         const aSel = popoverDraftIds.has(Number(a.id)) ? 0 : 1;
         const bSel = popoverDraftIds.has(Number(b.id)) ? 0 : 1;
@@ -2543,6 +2571,7 @@
         const canDelete = isBoss || !isBossTask;
         const isPopoverOpen = openPopoverTaskId === taskIdNum;
         const isNewCard = animateNew && !knownTaskIds.has(taskIdNum);
+        const safeDescHtml = t.beschreibung ? sanitizeRichHtmlClient(t.beschreibung) : '';
 
         const originBadge = isBossTask
           ? `<span class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-bronze/15 text-bronze border border-bronze/30">Vom Vorgesetzten erteilt</span>`
@@ -2553,6 +2582,7 @@
           mittel: 'bg-amber-50 text-amber-800 border-amber-200',
           niedrig: 'bg-stone-100 text-stone-600 border-stone-200'
         };
+        const prioClass = Object.hasOwn(prioColors, t.prioritaet) ? prioColors[t.prioritaet] : prioColors.mittel;
 
         const assigneeBlock = isBoss && allMitarbeiter.length > 0
           ? `
@@ -2599,7 +2629,7 @@
               <div class="space-y-1.5">
                 <div class="flex flex-wrap items-center gap-2">
                   ${originBadge}
-                  <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border ${prioColors[t.prioritaet] || prioColors.mittel}">
+                  <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border ${prioClass}">
                     Priorität: ${escapeHtml(t.prioritaet)}
                   </span>
                 </div>
@@ -2614,7 +2644,7 @@
               </div>
             </div>
 
-            ${t.beschreibung ? `<div class="task-desc-content text-sm text-muted mt-2 leading-relaxed">${t.beschreibung}</div>` : ''}
+            ${safeDescHtml ? `<div class="task-desc-content text-sm text-muted mt-2 leading-relaxed">${safeDescHtml}</div>` : ''}
 
             <div class="mt-4 pt-3 border-t border-sandBorder grid sm:grid-cols-2 gap-2 text-xs text-muted">
               <div>
@@ -2687,7 +2717,7 @@
         const abteilungen = await apiFetch('/api/abteilungen');
         document.getElementById('regAbteilung').innerHTML =
           '<option value="">Abteilung wählen...</option>' +
-          abteilungen.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+          abteilungen.map(a => `<option value="${Number(a.id)}">${escapeHtml(a.name)}</option>`).join('');
       } catch (_) {}
 
       const savedUser = sessionStorage.getItem('becker_user');
