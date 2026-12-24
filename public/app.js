@@ -28,6 +28,7 @@ let empFilterOnlyOpen = false;
 let lastEmployeeTasksCache = [];
 
 let openPopoverTaskId = null;
+let openInfoTaskId = null;
 let popoverDraftIds = new Set();
 let popoverSearch = '';
 let popoverDeptFilter = 'alle';
@@ -203,6 +204,7 @@ function logout() {
   empFilterOnlyOpen = false;
   lastEmployeeTasksCache = [];
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
   popoverSearch = '';
   popoverDeptFilter = 'alle';
@@ -432,7 +434,7 @@ function updateViewTabsUI() {
 
   document.getElementById('tasksWorkspace').classList.toggle('hidden', isCal);
   document.getElementById('calendarWorkspace').classList.toggle('hidden', !isCal);
-  document.getElementById('employeeFilterBar').classList.toggle('hidden', !isEmp);
+  document.getElementById('employeeFilterBar').classList.toggle('hidden', !isBoss || !isEmp);
   if (!isEmp) closeEmpFilterDropdown();
 }
 
@@ -444,6 +446,7 @@ function setActiveView(view) {
   activeView = (view === 'calendar' || view === 'employees') ? view : 'mine';
 
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
 
   // Übernimmt die ausgewählte Person nahtlos von "Mitarbeiter" in den Kalender
@@ -465,7 +468,7 @@ function setActiveView(view) {
           syncCreateDeptUI();
           if (createPickerOpen) renderCreatePickerList();
           if (activeView === 'calendar') renderCalendar();
-          else if (openPopoverTaskId === null) renderTasks();
+          else if (openPopoverTaskId === null && openInfoTaskId === null) renderTasks();
         }
       })
       .catch(() => {});
@@ -651,6 +654,7 @@ function onEmpFilterOnlyOpenChange(checked) {
 function onEmpFilterDeptChange(val) {
   selectedDeptFilter = val || 'alle';
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
   renderTasks();
 }
@@ -659,6 +663,7 @@ function selectEmployeeFilter(empId) {
   selectedEmployeeId = empId === 'alle' ? 'alle' : Number(empId);
   closeEmpFilterDropdown();
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
   renderTasks();
 }
@@ -695,6 +700,7 @@ async function enterPortal(user) {
   knownTaskIds = new Set();
   hasLoadedInitialTasks = false;
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
   popoverSearch = '';
   popoverDeptFilter = 'alle';
@@ -727,12 +733,12 @@ async function enterPortal(user) {
 
 async function loadTasks({ silent = false, force = false } = {}) {
   if (!currentUser || isLoadingTasks) return;
-  if (silent && (openPopoverTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
+  if (silent && (openPopoverTaskId !== null || openInfoTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
 
   isLoadingTasks = true;
   try {
     const freshTasks = await apiFetch('/api/aufgaben');
-    if (silent && (openPopoverTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
+    if (silent && (openPopoverTaskId !== null || openInfoTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
 
     const nextSnapshot = JSON.stringify(freshTasks);
     if (!force && nextSnapshot === lastTasksSnapshot) return;
@@ -806,6 +812,7 @@ async function handleCreateTask(e) {
 
 async function toggleTaskStatus(id, currentStatus) {
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
   try {
     await apiFetch(`/api/aufgaben/${id}/status`, {
@@ -820,6 +827,7 @@ async function toggleTaskStatus(id, currentStatus) {
 
 async function deleteTask(id) {
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
   try {
     await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
@@ -829,7 +837,7 @@ async function deleteTask(id) {
   }
 }
 
-// === Karten-Popover ("Zugewiesen an") ===
+// === Karten-Popovers ("Zugewiesen an" & Info-Symbol "i") ===
 function buildPopoverListHtml(task) {
   const taskIdNum = Number(task.id);
   const matches = allMitarbeiter.filter(m => {
@@ -873,6 +881,7 @@ function toggleAssigneePopover(taskId, event) {
 
   const task = tasks.find(t => Number(t.id) === numericId);
   openPopoverTaskId = numericId;
+  openInfoTaskId = null;
   popoverDraftIds = new Set(task ? [Number(task.empfaenger_id)] : []);
   popoverSearch = '';
   popoverDeptFilter = 'alle';
@@ -911,10 +920,38 @@ function closeAssigneePopover(event) {
   if (event) event.stopPropagation();
   if (isSavingReassign) return;
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
   popoverSearch = '';
   popoverDeptFilter = 'alle';
   renderTasks();
+}
+
+function toggleInfoPopover(taskId, event) {
+  if (event) event.stopPropagation();
+  if (isSavingReassign) return;
+  closeEmpFilterDropdown();
+  const numericId = Number(taskId);
+  if (openInfoTaskId === numericId) {
+    openInfoTaskId = null;
+  } else {
+    openPopoverTaskId = null;
+    popoverDraftIds = new Set();
+    openInfoTaskId = numericId;
+  }
+  renderTasks();
+}
+
+function closeInfoPopover() {
+  if (openInfoTaskId === null) return;
+  openInfoTaskId = null;
+  renderTasks();
+}
+
+function openReassignFromInfo(taskId, event) {
+  if (event) event.stopPropagation();
+  openInfoTaskId = null;
+  toggleAssigneePopover(taskId, event);
 }
 
 async function saveReassign(taskId, event) {
@@ -934,6 +971,7 @@ async function saveReassign(taskId, event) {
       body: JSON.stringify({ zugewiesen_an_ids: selectedIds })
     });
     openPopoverTaskId = null;
+    openInfoTaskId = null;
     popoverDraftIds = new Set();
     popoverSearch = '';
     popoverDeptFilter = 'alle';
@@ -961,6 +999,7 @@ async function saveReassign(taskId, event) {
 function setFilter(f) {
   currentFilter = f;
   openPopoverTaskId = null;
+  openInfoTaskId = null;
   popoverDraftIds = new Set();
   ['alle', 'offen', 'vorgesetzter', 'selbst', 'erledigt'].forEach(key => {
     const btn = document.getElementById('f-' + key);
@@ -1060,11 +1099,37 @@ function renderTasks({ animateNew = false } = {}) {
     const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
     const canDelete = isBoss || !isBossTask;
     const isPopoverOpen = openPopoverTaskId === taskIdNum;
+    const isInfoOpen = openInfoTaskId === taskIdNum;
     const isNewCard = animateNew && !knownTaskIds.has(taskIdNum);
     const safeDescHtml = t.beschreibung ? sanitizeRichHtmlClient(t.beschreibung) : '';
     const prioClass = Object.hasOwn(prioColors, t.prioritaet) ? prioColors[t.prioritaet] : prioColors.mittel;
     const dueKey = parseLocalDateKey(t.faellig_am);
     const dueText = dueKey ? new Date(dueKey + 'T12:00:00').toLocaleDateString('de-DE') : 'Keine Frist';
+
+    const buildReassignPopoverHtml = (alignRight = false) => isPopoverOpen ? `
+      <div id="popover-${taskIdNum}" class="assignee-popover ${alignRight ? 'assignee-popover--right' : ''}" onclick="event.stopPropagation()">
+        <div style="font-size:11px;font-weight:600;color:#6e6e73;margin:0 2px 6px;">Übertragen oder zusätzlich senden:</div>
+        ${showPopoverDept ? `
+          <select onchange="onPopoverDeptChange(${taskIdNum}, this.value)" class="picker-dept-select" aria-label="Abteilung filtern">
+            ${popoverDeptOptions.map(k => `<option value="${escapeHtml(k)}" ${k === popoverDeptFilter ? 'selected' : ''}>${escapeHtml(getDeptLabel(k))}</option>`).join('')}
+          </select>
+        ` : ''}
+        <div class="picker-search-wrap" style="margin-bottom:6px;">
+          <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <input id="popoverSearch-${taskIdNum}" type="text" autocomplete="off" value="${escapeHtml(popoverSearch)}" placeholder="Mitarbeiter suchen…" oninput="onPopoverSearchInput(${taskIdNum}, this.value)" class="picker-search-input" />
+        </div>
+        <div id="popoverList-${taskIdNum}" style="max-height:185px;overflow-y:auto;">${buildPopoverListHtml(t)}</div>
+        <div class="create-picker-footer">
+          <span id="popoverCount-${taskIdNum}">${popoverDraftIds.size} ausgew.</span>
+          <div style="display:flex;gap:6px;">
+            <button type="button" onclick="closeAssigneePopover(event)" class="popover-cancel">Abbrechen</button>
+            <button type="button" onclick="saveReassign(${taskIdNum}, event)" class="popover-save">Speichern</button>
+          </div>
+        </div>
+      </div>
+    ` : '';
 
     const assigneeBlock = isBoss && allMitarbeiter.length > 0
       ? `
@@ -1072,36 +1137,49 @@ function renderTasks({ animateNew = false } = {}) {
           <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-trigger">
             ${escapeHtml(t.empfaenger_name)} <span class="picker-caret">▾</span>
           </button>
-          ${isPopoverOpen ? `
-            <div id="popover-${taskIdNum}" class="assignee-popover" onclick="event.stopPropagation()">
-              <div style="font-size:11px;font-weight:600;color:#6e6e73;margin:0 2px 6px;">Übertragen oder zusätzlich senden:</div>
-              ${showPopoverDept ? `
-                <select onchange="onPopoverDeptChange(${taskIdNum}, this.value)" class="picker-dept-select" aria-label="Abteilung filtern">
-                  ${popoverDeptOptions.map(k => `<option value="${escapeHtml(k)}" ${k === popoverDeptFilter ? 'selected' : ''}>${escapeHtml(getDeptLabel(k))}</option>`).join('')}
-                </select>
-              ` : ''}
-              <div class="picker-search-wrap" style="margin-bottom:6px;">
-                <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                </svg>
-                <input id="popoverSearch-${taskIdNum}" type="text" autocomplete="off" value="${escapeHtml(popoverSearch)}" placeholder="Mitarbeiter suchen…" oninput="onPopoverSearchInput(${taskIdNum}, this.value)" class="picker-search-input" />
-              </div>
-              <div id="popoverList-${taskIdNum}" style="max-height:185px;overflow-y:auto;">${buildPopoverListHtml(t)}</div>
-              <div class="create-picker-footer">
-                <span id="popoverCount-${taskIdNum}">${popoverDraftIds.size} ausgew.</span>
-                <div style="display:flex;gap:6px;">
-                  <button type="button" onclick="closeAssigneePopover(event)" class="popover-cancel">Abbrechen</button>
-                  <button type="button" onclick="saveReassign(${taskIdNum}, event)" class="popover-save">Speichern</button>
-                </div>
-              </div>
-            </div>
-          ` : ''}
+          ${buildReassignPopoverHtml(false)}
         </span>
       `
       : `<strong class="text-ink">${escapeHtml(t.empfaenger_name)}</strong>`;
 
+    const infoActionHtml = !isBossTask ? `
+      <span class="task-info-wrap assignee-popover-wrap">
+        <button type="button"
+          onclick="toggleInfoPopover(${taskIdNum}, event)"
+          class="task-info-btn ${isInfoOpen ? 'active' : ''}"
+          title="Aufgaben-Infos anzeigen"
+          aria-label="Aufgaben-Infos anzeigen"
+          aria-expanded="${isInfoOpen}">i</button>
+        ${isInfoOpen ? `
+          <div class="task-info-popover" onclick="event.stopPropagation()">
+            <div class="task-info-popover-title">Aufgabendetails</div>
+            <div class="task-info-row">
+              <span class="task-info-label">Erteilt von</span>
+              <span class="task-info-value">${escapeHtml(t.auftraggeber_name)} (${t.auftraggeber_rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})</span>
+            </div>
+            <div class="task-info-row">
+              <span class="task-info-label">Zugewiesen an</span>
+              <span class="task-info-value-row">
+                <span class="task-info-value">${escapeHtml(t.empfaenger_name)}</span>
+                ${isBoss && allMitarbeiter.length > 0 ? `<button type="button" onclick="openReassignFromInfo(${taskIdNum}, event)" class="assignee-action-link">Ändern</button>` : ''}
+              </span>
+            </div>
+            <div class="task-info-row">
+              <span class="task-info-label">Erteilt am</span>
+              <span class="task-info-value">${formatDateTime(t.erteilt_am)}</span>
+            </div>
+            <div class="task-info-row">
+              <span class="task-info-label">${isDone && t.erledigt_am ? 'Erledigt am' : 'Fällig am'}</span>
+              <span class="task-info-value ${isDone && t.erledigt_am ? 'text-sage' : ''}">${isDone && t.erledigt_am ? formatDateTime(t.erledigt_am) : escapeHtml(dueText)}</span>
+            </div>
+          </div>
+        ` : ''}
+        ${isBoss && allMitarbeiter.length > 0 ? buildReassignPopoverHtml(true) : ''}
+      </span>
+    ` : '';
+
     return `
-      <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${isPopoverOpen ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
+      <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${(isPopoverOpen || isInfoOpen) ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="space-y-1.5">
             <div class="flex flex-wrap items-center gap-2">
@@ -1118,16 +1196,19 @@ function renderTasks({ animateNew = false } = {}) {
             <button type="button" onclick="toggleTaskStatus(${taskIdNum}, '${isDone ? 'erledigt' : 'offen'}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
               ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
             </button>
+            ${infoActionHtml}
             ${canDelete ? `<button type="button" onclick="deleteTask(${taskIdNum})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
           </div>
         </div>
         ${safeDescHtml ? `<div class="task-desc-content text-sm text-muted mt-2 leading-relaxed">${safeDescHtml}</div>` : ''}
-        <div class="mt-4 pt-3 border-t border-sandBorder grid sm:grid-cols-2 gap-2 text-xs text-muted">
-          <div><span class="text-subtle">Erteilt von:</span> <strong class="text-ink">${escapeHtml(t.auftraggeber_name)}</strong> (${t.auftraggeber_rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})</div>
-          <div><span class="text-subtle">Zugewiesen an:</span> ${assigneeBlock}</div>
-          <div><span class="text-subtle">Erteilt am:</span> <strong class="text-ink">${formatDateTime(t.erteilt_am)}</strong></div>
-          <div>${isDone && t.erledigt_am ? `<span class="text-sage font-semibold">Erledigt am: ${formatDateTime(t.erledigt_am)}</span>` : `<span class="text-subtle">Fällig am:</span> <strong class="text-ink">${escapeHtml(dueText)}</strong>`}</div>
-        </div>
+        ${isBossTask ? `
+          <div class="mt-4 pt-3 border-t border-sandBorder grid sm:grid-cols-2 gap-2 text-xs text-muted">
+            <div><span class="text-subtle">Erteilt von:</span> <strong class="text-ink">${escapeHtml(t.auftraggeber_name)}</strong> (${t.auftraggeber_rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})</div>
+            <div><span class="text-subtle">Zugewiesen an:</span> ${assigneeBlock}</div>
+            <div><span class="text-subtle">Erteilt am:</span> <strong class="text-ink">${formatDateTime(t.erteilt_am)}</strong></div>
+            <div>${isDone && t.erledigt_am ? `<span class="text-sage font-semibold">Erledigt am: ${formatDateTime(t.erledigt_am)}</span>` : `<span class="text-subtle">Fällig am:</span> <strong class="text-ink">${escapeHtml(dueText)}</strong>`}</div>
+          </div>
+        ` : ''}
       </div>
     `;
   }).join('');
@@ -1139,6 +1220,9 @@ function renderTasks({ animateNew = false } = {}) {
 document.addEventListener('click', (e) => {
   if (openPopoverTaskId !== null && !isSavingReassign && !e.target.closest('.assignee-popover-wrap')) {
     closeAssigneePopover();
+  }
+  if (openInfoTaskId !== null && !e.target.closest('.task-info-wrap')) {
+    closeInfoPopover();
   }
   if (empFilterDropdownOpen && !e.target.closest('#empFilterComboboxWrap')) {
     closeEmpFilterDropdown();
@@ -1165,6 +1249,8 @@ document.addEventListener('keydown', (e) => {
     closeCalEmpDropdown();
   } else if (openPopoverTaskId !== null && !isSavingReassign) {
     closeAssigneePopover();
+  } else if (openInfoTaskId !== null) {
+    closeInfoPopover();
   } else if (empFilterDropdownOpen) {
     closeEmpFilterDropdown();
   } else if (createPickerOpen) {
@@ -1174,7 +1260,7 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && currentUser &&
-      openPopoverTaskId === null && !isSavingReassign && !empFilterDropdownOpen && !isCalendarBlockingRefresh()) {
+      openPopoverTaskId === null && openInfoTaskId === null && !isSavingReassign && !empFilterDropdownOpen && !isCalendarBlockingRefresh()) {
     loadTasks({ silent: true });
   }
 });
