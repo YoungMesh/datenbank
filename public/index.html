@@ -140,20 +140,28 @@
   <div id="appScreen" class="hidden min-h-screen flex flex-col">
     <!-- Top Header -->
     <header class="sticky top-0 z-30 bg-cream/90 backdrop-blur-md border-b border-sandBorder">
-      <div class="max-w-6xl mx-auto px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
-        <div class="flex items-center gap-3">
-          <span class="font-serif text-lg sm:text-xl font-semibold tracking-wide">BECKER SOLINGEN</span>
+      <div class="header-inner max-w-6xl mx-auto px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
+        <div class="header-brand">
+          <img src="/icon.jpg?v=1" alt="" class="header-logo" width="32" height="32" />
+          <div class="header-brand-text">
+            <span class="font-serif text-lg sm:text-xl font-semibold tracking-wide">BECKER SOLINGEN</span>
+            <span class="header-subtitle">Aufgabenportal</span>
+          </div>
         </div>
 
-        <div class="flex items-center gap-3">
-          <div class="text-right">
+        <div class="header-actions">
+          <div class="header-user text-right">
             <div id="currentUserName" class="text-sm font-semibold text-ink"></div>
             <div id="currentUserMeta" class="text-xs text-muted"></div>
           </div>
-          <button type="button" data-onclick="openPasswordDialog()" class="px-3.5 py-2 rounded-xl border border-sandBorder bg-sand text-xs font-semibold">
+          <span class="header-user-divider" aria-hidden="true"></span>
+          <button type="button" id="soundToggleBtn" data-onclick="toggleNotificationSound()" class="header-action-btn" title="Benachrichtigungs-Sound umschalten" aria-pressed="true">
+            🔔 Ton an
+          </button>
+          <button type="button" data-onclick="openPasswordDialog()" class="header-action-btn px-3.5 py-2 rounded-xl border border-sandBorder bg-sand text-xs font-semibold">
             Passwort
           </button>
-          <button type="button" data-onclick="logout()" class="px-3.5 py-2 rounded-xl border border-sandBorder bg-sand hover:bg-ink hover:text-cream text-xs font-semibold transition">
+          <button type="button" data-onclick="logout()" class="header-action-btn header-logout-btn px-3.5 py-2 rounded-xl border border-sandBorder bg-sand hover:bg-ink hover:text-cream text-xs font-semibold transition">
             Abmelden
           </button>
         </div>
@@ -165,10 +173,20 @@
       <div id="portalViewNav" class="portal-view-nav mb-6">
         <div class="view-tabs-bar" role="tablist" aria-label="Portalansicht">
           <button type="button" id="tabViewMine" role="tab" aria-selected="true" data-onclick="setActiveView('mine')" class="portal-tab-btn active">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 11l3 3L22 4"></path>
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+            </svg>
             <span>Meine Aufgaben</span>
             <span id="tabMineCount" class="tab-badge" title="Offene Aufgaben">0</span>
           </button>
           <button type="button" id="tabViewEmployees" role="tab" aria-selected="false" data-onclick="setActiveView('employees')" class="portal-tab-btn hidden" hidden>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
             <span>Mitarbeiter</span>
             <span id="tabEmployeesCount" class="tab-badge" title="Offene Aufgaben">0</span>
           </button>
@@ -734,6 +752,16 @@
         </div>
       </section>
     </main>
+
+    <footer class="app-footer">
+      <div class="app-footer-inner">
+        <span>Becker Solingen · Internes Aufgabenportal</span>
+        <div class="app-footer-links">
+          <a href="impressum.html">Impressum</a>
+          <a href="datenschutz.html">Datenschutz</a>
+        </div>
+      </div>
+    </footer>
   </div>
 
   <!-- Kalender: Aufgaben-Detail-Modal -->

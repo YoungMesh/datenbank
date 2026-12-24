@@ -48,6 +48,12 @@ button {
 
 button:active { transform: scale(.975); }
 
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 input, textarea, select {
   color: var(--ink) !important;
   background: #fff !important;
@@ -180,32 +186,153 @@ label {
 
 #appScreen header > div {
   max-width: 1240px !important;
-  min-height: 66px;
-  padding-top: 12px !important;
-  padding-bottom: 12px !important;
+  min-height: 64px;
+  padding-top: 10px !important;
+  padding-bottom: 10px !important;
+}
+
+.header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.header-logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  object-fit: cover;
+  border: 1px solid rgba(0, 0, 0, .08);
+  flex-shrink: 0;
+}
+
+.header-brand-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.1;
+  min-width: 0;
+}
+
+.header-subtitle {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: .01em;
+  margin-top: 2px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.header-user {
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.header-user-divider {
+  width: 1px;
+  height: 24px;
+  background: rgba(0, 0, 0, .09);
+  margin: 0 2px;
 }
 
 #appScreen header .font-serif {
   font-family: inherit !important;
   font-size: 13px !important;
   font-weight: 700 !important;
-  letter-spacing: .095em !important;
+  letter-spacing: .09em !important;
+  white-space: nowrap;
 }
 
 #appScreen header button {
   border-radius: 999px !important;
   background: #f5f5f7 !important;
-  border-color: #e5e5ea !important;
+  border: 1px solid #e5e5ea !important;
   color: #424245 !important;
-  padding: 9px 15px !important;
+  padding: 7px 13px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1.2 !important;
+  white-space: nowrap;
 }
 
-#appScreen header button:hover { background: #e9e9ed !important; }
+#appScreen header button:hover {
+  background: #e9e9ed !important;
+  color: #1d1d1f !important;
+}
+
+#appScreen header button.header-logout-btn:hover {
+  background: #fef2f2 !important;
+  border-color: #f5c2c0 !important;
+  color: #b42318 !important;
+}
+
+@media (max-width: 720px) {
+  .header-inner {
+    flex-wrap: wrap;
+    gap: 8px 12px !important;
+  }
+  .header-user-divider { display: none; }
+  .header-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  .header-user {
+    margin-right: auto;
+    text-align: left !important;
+  }
+}
 
 #appScreen main {
   max-width: 1240px !important;
-  padding-top: clamp(22px, 3vw, 38px) !important;
-  padding-bottom: 64px !important;
+  padding-top: clamp(20px, 2.8vw, 34px) !important;
+  padding-bottom: 52px !important;
+}
+
+.app-footer {
+  border-top: 1px solid rgba(0, 0, 0, .06);
+  background: rgba(255, 255, 255, .55);
+  margin-top: auto;
+}
+
+.app-footer-inner {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 14px 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.app-footer-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.app-footer-links a {
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.app-footer-links a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+@media (max-width: 639px) {
+  .app-footer-inner { padding: 14px 16px; }
 }
 
 /* === Zentrale Reiter-Navigation === */
@@ -221,11 +348,16 @@ label {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 3px;
+  padding: 4px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: #e9e9ed;
-  border-radius: 12px;
-  border: 1px solid rgba(0, 0, 0, .05);
+  border-radius: 13px;
+  border: 1px solid rgba(0, 0, 0, .055);
 }
+
+.view-tabs-bar::-webkit-scrollbar { display: none; }
 
 #appScreen #portalViewNav .portal-tab-btn {
   display: inline-flex;
@@ -266,13 +398,14 @@ label {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
   background: rgba(0, 0, 0, .07);
   color: #6e6e73;
 }
 
 .tab-badge.has-open {
-  background: rgba(0, 113, 227, .12);
-  color: #0071e3;
+  background: var(--accent);
+  color: #fff;
 }
 
 /* === KPI-Leiste & Aufgaben-Layout === */
@@ -309,7 +442,12 @@ label {
   font-size: 32px !important;
   font-weight: 650 !important;
   letter-spacing: -.065em !important;
+  font-variant-numeric: tabular-nums;
 }
+
+#appScreen #kpiGrid > div:nth-child(2) > div:last-child { color: #b45309 !important; }
+#appScreen #kpiGrid > div:nth-child(3) > div:last-child { color: var(--accent) !important; }
+#appScreen #kpiGrid > div:nth-child(4) > div:last-child { color: var(--success) !important; }
 
 #appScreen #tasksLayout { gap: 22px !important; }
 
@@ -317,8 +455,15 @@ label {
   background: #fff !important;
   border: 1px solid rgba(0, 0, 0, .055) !important;
   border-radius: 20px !important;
-  box-shadow: none !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, .025) !important;
   padding: 24px !important;
+}
+
+@media (min-width: 1024px) {
+  #appScreen #createTaskCard {
+    position: sticky;
+    top: 86px;
+  }
 }
 
 #appScreen #createTaskCard h2 {
@@ -394,16 +539,20 @@ label {
 
 #appScreen #taskFilterBar button.refresh-link-btn {
   margin-left: auto;
-  padding: 4px 2px;
-  border: none;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
-  color: #9c6b2e;
+  color: var(--accent);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-#appScreen #taskFilterBar button.refresh-link-btn:hover { text-decoration: underline; }
+#appScreen #taskFilterBar button.refresh-link-btn:hover {
+  background: rgba(0, 113, 227, .08);
+  text-decoration: none;
+}
 
 /* === Aufgabenkarten === */
 #appScreen #taskList { gap: 12px !important; }
