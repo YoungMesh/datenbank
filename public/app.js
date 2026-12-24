@@ -234,14 +234,18 @@ function buildChatMessagesHtml(taskIdNum, chatKey) {
   }).join('') + (errMsg ? `<div class="task-chat-state is-error">${escapeHtml(errMsg)}</div>` : '');
 }
 
-function updateTaskChatBadges(chatKey, newCount) {
+function updateTaskChatBadges(chatKey, unreadCount, totalCount = null) {
+  const safeUnread = Math.max(0, Number(unreadCount) || 0);
   tasks.forEach(t => {
     if (getTaskChatKey(t) === chatKey) {
-      t.chat_anzahl = newCount;
+      t.chat_ungelesen = safeUnread;
+      if (totalCount !== null) t.chat_anzahl = Math.max(0, Number(totalCount) || 0);
+
       const badge = document.getElementById(`chatCount-${Number(t.id)}`);
       if (badge) {
-        badge.textContent = newCount;
-        badge.classList.toggle('has-msgs', newCount > 0);
+        badge.textContent = safeUnread > 0 ? String(safeUnread) : '';
+        badge.classList.toggle('has-msgs', safeUnread > 0);
+        badge.style.display = safeUnread > 0 ? '' : 'none';
       }
     }
   });
@@ -285,6 +289,9 @@ async function loadTaskChat(taskId, { silent = false, scrollToBottom = false } =
     chatErrorByGroup.delete(resolvedKey);
     if (chatLoadingTaskId === taskIdNum) chatLoadingTaskId = null;
 
+    // Beim Laden/Pollen des geöffneten Chats wurde serverseitig als gelesen markiert
+    updateTaskChatBadges(resolvedKey, 0, messages.length);
+
     if (silent && chatSnapshotByGroup.get(resolvedKey) === nextSnap) {
       return;
     }
@@ -292,7 +299,6 @@ async function loadTaskChat(taskId, { silent = false, scrollToBottom = false } =
     chatSnapshotByGroup.set(resolvedKey, nextSnap);
     chatParticipantsByGroup.set(resolvedKey, participants);
     chatMessagesByGroup.set(resolvedKey, messages);
-    updateTaskChatBadges(resolvedKey, messages.length);
 
     if (openChatTaskId !== null && getTaskChatKey(openChatTaskId) === resolvedKey) {
       refreshOpenChatDom(openChatTaskId, { scrollToBottom });
@@ -325,6 +331,9 @@ function toggleTaskChat(taskId, event) {
   openInfoTaskId = null;
   popoverDraftIds = new Set();
   openChatTaskId = numericId;
+
+  // Zahl sofort beim Anklicken ausblenden (Server bestätigt direkt beim Laden)
+  updateTaskChatBadges(getTaskChatKey(numericId), 0);
   renderTasks();
 
   const msgEl = document.getElementById(`chatMessages-${numericId}`);
@@ -394,7 +403,7 @@ async function sendTaskChatMessage(taskId, event) {
     const participants = chatParticipantsByGroup.get(chatKey) || [];
     chatMessagesByGroup.set(chatKey, updated);
     chatSnapshotByGroup.set(chatKey, JSON.stringify({ participants, messages: updated }));
-    updateTaskChatBadges(chatKey, updated.length);
+    updateTaskChatBadges(chatKey, 0, updated.length);
 
     if (openChatTaskId !== null && getTaskChatKey(openChatTaskId) === chatKey) {
       refreshOpenChatDom(openChatTaskId, { scrollToBottom: true });
@@ -1439,6 +1448,7 @@ function renderTasks({ animateNew = false } = {}) {
     return;
   }
 
+  const openChatKey = openChatTaskId !== null ? getTaskChatKey(openChatTaskId) : null;
   const prevChatEl = openChatTaskId !== null ? document.getElementById(`chatMessages-${openChatTaskId}`) : null;
   const prevChatScroll = prevChatEl ? prevChatEl.scrollTop : null;
 
@@ -1470,10 +1480,10 @@ function renderTasks({ animateNew = false } = {}) {
 
     const assignees = getTaskAssignees(t);
     const hasMultipleAssignees = assignees.length > 1;
-    const chatCount = Number(
-      chatMessagesByGroup.has(chatKey) ? chatMessagesByGroup.get(chatKey).length : (t.chat_anzahl || 0)
-    );
-    const showChat = isBossTask || hasMultipleAssignees || chatCount > 0;
+    const unreadCount = (openChatKey !== null && chatKey === openChatKey)
+      ? 0
+      : Math.max(0, Number(t.chat_ungelesen || 0));
+    const showChat = isBossTask || hasMultipleAssignees || Number(t.chat_anzahl || 0) > 0 || unreadCount > 0;
 
     const buildReassignPopoverHtml = (alignRight = false) => isPopoverOpen ? `
       <div id="popover-${taskIdNum}" class="assignee-popover ${alignRight ? 'assignee-popover--right' : ''}" onclick="event.stopPropagation()">
@@ -1575,7 +1585,7 @@ function renderTasks({ animateNew = false } = {}) {
         >
           <span aria-hidden="true">💬</span>
           <span>Chat</span>
-          <span id="chatCount-${taskIdNum}" class="task-chat-count ${chatCount > 0 ? 'has-msgs' : ''}">${chatCount}</span>
+          <span id="chatCount-${taskIdNum}" class="task-chat-count ${unreadCount > 0 ? 'has-msgs' : ''}"${unreadCount > 0 ? '' : ' style="display:none"'}>${unreadCount > 0 ? unreadCount : ''}</span>
         </button>
         <span class="task-chat-hint">${hasMultipleAssignees ? `Privat · Zuweiser + ${assignees.length} Zugewiesene` : 'Privat · Zuweiser & Zugewiesene/r'}</span>
       </div>
