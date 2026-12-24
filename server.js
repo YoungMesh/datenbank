@@ -1,6 +1,7 @@
 // ============================================================================
 // BECKER SOLINGEN – BACKEND API (Node.js + Express + PostgreSQL)
-// Gehärtete Version: Rollen-Schutz, XSS-Sanitizer, CORS, Rate-Limit, Header
+// Gehärtete Version: Rollen-Schutz, XSS-Sanitizer, CORS, Rate-Limit, Header,
+//                    Gruppen-Zuweisung & privater Ticket-Chat
 // ============================================================================
 require('dotenv').config();
 const crypto = require('crypto');
@@ -154,6 +155,13 @@ const registerIpLimiter = createRateLimiter({
   max: 10,
   keyFn: (req) => `reg:${req.ip || 'unknown'}`,
   message: 'Zu viele Registrierungsversuche. Bitte später erneut versuchen.'
+});
+
+const chatSendLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 40,
+  keyFn: (req) => `chat:${req.user?.id || req.ip || 'unknown'}`,
+  message: 'Zu viele Nachrichten in kurzer Zeit. Bitte einen Moment warten.'
 });
 
 // Hilfsfunktionen: HTML-Escaping & strikter Allowlist-Sanitizer gegen Stored XSS
@@ -419,7 +427,179 @@ function dispatchTaskEmailsAsync(targetIds, payload) {
   });
 }
 
-// Automatisches Initialisieren der Tabellen beim Serverstart, falls noch leer
+// Hilfsfunktion: Aufgaben-Zeilen mit gruppe_id, alle_empfaenger & chat_anzahl anreichern
+// (ohne die bestehende View v_aufgaben_uebersicht verändern zu müssen)
+async function enrichTasksWithMeta(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const taskIds = [...new Set(
+    rows.map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0)
+  )];
+  if (taskIds.length === 0) return rows;
+
+  const groupRes = await pool.query(
+    'SELECT id, gruppe_id FROM aufgaben WHERE id = ANY($1::int[])',
+    [taskIds]
+  );
+
+  const groupByTaskId = new Map();
+  groupRes.rows.forEach(r => {
+    const idNum = Number(r.id);
+    groupByTaskId.set(idNum, r.gruppe_id || `legacy-${idNum}`);
+  });
+
+  const uniqueGroupIds = [...new Set(
+    rows.map(r => groupByTaskId.get(Number(r.id)) || `legacy-${Number(r.id)}`)
+  )];
+
+  const [assigneesRes, chatCountRes] = await Promise.all([
+    pool.query(
+      `SELECT a.gruppe_id,
+              a.zugewiesen_an_id AS id,
+              (m.vorname || ' ' || m.nachname) AS name,
+              a.status
+       FROM aufgaben a
+       JOIN mitarbeiter m ON m.id = a.zugewiesen_an_id
+       WHERE a.gruppe_id = ANY($1::text[])
+       ORDER BY a.id ASC`,
+      [uniqueGroupIds]
+    ),
+    pool.query(
+      `SELECT gruppe_id, COUNT(*)::int AS cnt
+       FROM aufgaben_nachrichten
+       WHERE gruppe_id = ANY($1::text[])
+       GROUP BY gruppe_id`,
+      [uniqueGroupIds]
+    )
+  ]);
+
+  const assigneesByGroup = new Map();
+  assigneesRes.rows.forEach(a => {
+    if (!assigneesByGroup.has(a.gruppe_id)) {
+      assigneesByGroup.set(a.gruppe_id, new Map());
+    }
+    const perGroup = assigneesByGroup.get(a.gruppe_id);
+    const empId = Number(a.id);
+    if (!perGroup.has(empId)) {
+      perGroup.set(empId, { id: empId, name: a.name, status: a.status });
+    }
+  });
+
+  const chatCountByGroup = new Map();
+  chatCountRes.rows.forEach(c => {
+    chatCountByGroup.set(c.gruppe_id, Number(c.cnt) || 0);
+  });
+
+  return rows.map(row => {
+    const idNum = Number(row.id);
+    const gid = groupByTaskId.get(idNum) || `legacy-${idNum}`;
+    const empMap = assigneesByGroup.get(gid);
+    const alleEmpfaenger = empMap && empMap.size > 0
+      ? Array.from(empMap.values())
+      : [{
+          id: Number(row.empfaenger_id),
+          name: String(row.empfaenger_name || ''),
+          status: row.status || 'offen'
+        }];
+
+    return {
+      ...row,
+      beschreibung: sanitizeRichHtml(row.beschreibung),
+      gruppe_id: gid,
+      alle_empfaenger: alleEmpfaenger,
+      chat_anzahl: chatCountByGroup.get(gid) || 0
+    };
+  });
+}
+
+// Hilfsfunktion: Zugriffsprüfung & Teilnehmerliste für den privaten Ticket-Chat
+// Nur Zuweiser (erteilt_von_id) und aktuell zugewiesene Personen derselben gruppe_id
+async function getAuthorizedChatGroup(taskId, userId) {
+  const taskRes = await pool.query(
+    'SELECT id, gruppe_id, erteilt_von_id FROM aufgaben WHERE id = $1',
+    [taskId]
+  );
+  if (taskRes.rowCount === 0) {
+    return { errorStatus: 404, error: 'Aufgabe nicht gefunden' };
+  }
+
+  const task = taskRes.rows[0];
+  const gruppeId = task.gruppe_id || `legacy-${task.id}`;
+
+  const empfaengerRes = task.gruppe_id
+    ? await pool.query(
+        `SELECT a.zugewiesen_an_id AS id,
+                (m.vorname || ' ' || m.nachname) AS name,
+                m.rolle,
+                a.status,
+                a.erteilt_von_id
+         FROM aufgaben a
+         JOIN mitarbeiter m ON m.id = a.zugewiesen_an_id
+         WHERE a.gruppe_id = $1
+         ORDER BY a.id ASC`,
+        [task.gruppe_id]
+      )
+    : await pool.query(
+        `SELECT a.zugewiesen_an_id AS id,
+                (m.vorname || ' ' || m.nachname) AS name,
+                m.rolle,
+                a.status,
+                a.erteilt_von_id
+         FROM aufgaben a
+         JOIN mitarbeiter m ON m.id = a.zugewiesen_an_id
+         WHERE a.id = $1`,
+        [taskId]
+      );
+
+  const assignerIds = new Set([Number(task.erteilt_von_id)]);
+  empfaengerRes.rows.forEach(r => {
+    if (r.erteilt_von_id != null) assignerIds.add(Number(r.erteilt_von_id));
+  });
+
+  const uid = Number(userId);
+  const istZuweiser = assignerIds.has(uid);
+  const istEmpfaenger = empfaengerRes.rows.some(r => Number(r.id) === uid);
+
+  if (!istZuweiser && !istEmpfaenger) {
+    return { errorStatus: 403, error: 'Kein Zugriff auf diesen Ticket-Chat' };
+  }
+
+  const assignerRes = await pool.query(
+    `SELECT id, (vorname || ' ' || nachname) AS name, rolle
+     FROM mitarbeiter
+     WHERE id = ANY($1::int[])`,
+    [[...assignerIds]]
+  );
+
+  const teilnehmerMap = new Map();
+  assignerRes.rows.forEach(a => {
+    const idNum = Number(a.id);
+    teilnehmerMap.set(idNum, {
+      id: idNum,
+      name: a.name,
+      rolle: a.rolle,
+      ist_auftraggeber: true
+    });
+  });
+  empfaengerRes.rows.forEach(r => {
+    const idNum = Number(r.id);
+    if (!teilnehmerMap.has(idNum)) {
+      teilnehmerMap.set(idNum, {
+        id: idNum,
+        name: r.name,
+        rolle: r.rolle,
+        ist_auftraggeber: false
+      });
+    }
+  });
+
+  return {
+    gruppeId,
+    teilnehmer: Array.from(teilnehmerMap.values())
+  };
+}
+
+// Automatisches Initialisieren der Tabellen & Migrationen beim Serverstart
 async function initDatabase() {
   dummyPasswordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
 
@@ -441,7 +621,6 @@ async function initDatabase() {
         await pool.query('UPDATE mitarbeiter SET passwort_hash = $1', [hash]);
         console.log('Tabellen & Demo-Mitarbeiter mit DEMO_INIT_PASSWORD angelegt.');
       } else {
-        // Kein geteiltes Standard-Passwort: Jedes Demo-Konto erhält einen eigenen Zufalls-Hash
         const demoUsers = await pool.query('SELECT id FROM mitarbeiter');
         for (const row of demoUsers.rows) {
           const randomHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
@@ -452,8 +631,31 @@ async function initDatabase() {
     } else {
       console.log('Datenbank-Tabellen sind bereits vorhanden.');
     }
+
+    // Sichere, wiederholbare Migration für Gruppen-Zuweisung & Ticket-Chat
+    await pool.query(`ALTER TABLE aufgaben ADD COLUMN IF NOT EXISTS gruppe_id TEXT;`);
+    await pool.query(`
+      UPDATE aufgaben
+      SET gruppe_id = 'legacy-' || id::text
+      WHERE gruppe_id IS NULL;
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_aufgaben_gruppe_id ON aufgaben(gruppe_id);`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS aufgaben_nachrichten (
+        id SERIAL PRIMARY KEY,
+        gruppe_id TEXT NOT NULL,
+        sender_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        erstellt_am TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_aufgaben_nachrichten_gruppe
+      ON aufgaben_nachrichten(gruppe_id, id);
+    `);
+    console.log('Migration für gruppe_id & aufgaben_nachrichten ist aktuell.');
   } catch (err) {
-    console.error('Fehler bei der Datenbank-Initialisierung:', err.message);
+    console.error('Fehler bei der Datenbank-Initialisierung / Migration:', err.message);
   }
 }
 
@@ -554,7 +756,6 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
   try {
     const hash = await bcrypt.hash(passwort, 12);
     const pnr = 'BS-' + crypto.randomInt(3000, 10000);
-    // Selbstregistrierung darf niemals "vorgesetzter" vergeben
     const sicherRolle = 'mitarbeiter';
 
     const insert = await pool.query(
@@ -616,7 +817,7 @@ app.get('/api/abteilungen', async (req, res) => {
   }
 });
 
-// 5. AUFGABEN LADEN (Inkl. 24h-Ausblendung für Mitarbeiter & Sanitization beim Lesen)
+// 5. AUFGABEN LADEN (Inkl. 24h-Ausblendung, Sanitization, alle_empfaenger & chat_anzahl)
 app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   try {
     let query = 'SELECT * FROM v_aufgaben_uebersicht';
@@ -636,18 +837,15 @@ app.get('/api/aufgaben', authMiddleware, async (req, res) => {
     query += ' ORDER BY erteilt_am DESC, id DESC';
 
     const result = await pool.query(query, params);
-    const sanitizedRows = result.rows.map(row => ({
-      ...row,
-      beschreibung: sanitizeRichHtml(row.beschreibung)
-    }));
-    res.json(sanitizedRows);
+    const enriched = await enrichTasksWithMeta(result.rows);
+    res.json(enriched);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Aufgaben konnten nicht geladen werden' });
   }
 });
 
-// 6. NEUE AUFGABE ERSTELLEN (1 oder mehrere Mitarbeiter, HTML serverseitig bereinigt)
+// 6. NEUE AUFGABE ERSTELLEN (1 oder mehrere Mitarbeiter mit gemeinsamer gruppe_id)
 app.post('/api/aufgaben', authMiddleware, async (req, res) => {
   const titel = typeof req.body?.titel === 'string' ? req.body.titel.trim() : '';
   const beschreibung = sanitizeRichHtml(req.body?.beschreibung);
@@ -677,6 +875,7 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
     return res.status(400).json({ error: 'Bitte mindestens einen Mitarbeiter auswählen' });
   }
 
+  const gruppeId = crypto.randomUUID();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -684,10 +883,10 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
 
     for (const empId of zielIds) {
       const insert = await client.query(
-        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am, gruppe_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id`,
-        [titel, beschreibung, prioritaet, empId, req.user.id, faellig_am]
+        [titel, beschreibung, prioritaet, empId, req.user.id, faellig_am, gruppeId]
       );
       createdIds.push(insert.rows[0].id);
     }
@@ -707,9 +906,8 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
       'SELECT * FROM v_aufgaben_uebersicht WHERE id = ANY($1::int[]) ORDER BY id ASC',
       [createdIds]
     );
-    res.status(201).json(
-      viewResult.rows.map(row => ({ ...row, beschreibung: sanitizeRichHtml(row.beschreibung) }))
-    );
+    const enriched = await enrichTasksWithMeta(viewResult.rows);
+    res.status(201).json(enriched);
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch (_) {}
     console.error(err);
@@ -741,8 +939,8 @@ app.patch('/api/aufgaben/:id/status', authMiddleware, async (req, res) => {
     }
 
     const updated = await pool.query('SELECT * FROM v_aufgaben_uebersicht WHERE id = $1', [aufgabeId]);
-    const row = updated.rows[0];
-    res.json({ ...row, beschreibung: sanitizeRichHtml(row.beschreibung) });
+    const [enriched] = await enrichTasksWithMeta(updated.rows);
+    res.json(enriched);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Status konnte nicht aktualisiert werden' });
@@ -774,7 +972,7 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
     await client.query('BEGIN');
 
     const existingRes = await client.query(
-      `SELECT id, titel, beschreibung, prioritaet, faellig_am, zugewiesen_an_id
+      `SELECT id, titel, beschreibung, prioritaet, faellig_am, zugewiesen_an_id, gruppe_id
        FROM aufgaben
        WHERE id = $1`,
       [aufgabeId]
@@ -786,6 +984,14 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
     }
 
     const aufgabe = existingRes.rows[0];
+    const gruppeId = aufgabe.gruppe_id || `legacy-${aufgabe.id}`;
+    if (!aufgabe.gruppe_id) {
+      await client.query(
+        'UPDATE aufgaben SET gruppe_id = $1 WHERE id = $2',
+        [gruppeId, aufgabeId]
+      );
+    }
+
     const cleanBeschreibung = sanitizeRichHtml(aufgabe.beschreibung);
     const currentAssigneeId = Number(aufgabe.zugewiesen_an_id);
     const notifyIds = [];
@@ -826,10 +1032,10 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
       }
 
       const insert = await client.query(
-        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am, gruppe_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          RETURNING id`,
-        [aufgabe.titel, cleanBeschreibung, aufgabe.prioritaet, empId, req.user.id, aufgabe.faellig_am]
+        [aufgabe.titel, cleanBeschreibung, aufgabe.prioritaet, empId, req.user.id, aufgabe.faellig_am, gruppeId]
       );
       affectedIds.push(insert.rows[0].id);
       createdForIds.push(empId);
@@ -851,8 +1057,9 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
       'SELECT * FROM v_aufgaben_uebersicht WHERE id = ANY($1::int[]) ORDER BY id ASC',
       [affectedIds]
     );
+    const enriched = await enrichTasksWithMeta(updated.rows);
     res.json({
-      tasks: updated.rows.map(row => ({ ...row, beschreibung: sanitizeRichHtml(row.beschreibung) })),
+      tasks: enriched,
       transferred_to_id: transferredToId,
       created_for_ids: createdForIds,
       skipped_existing_ids: skippedExistingIds
@@ -880,17 +1087,115 @@ app.delete('/api/aufgaben/:id', authMiddleware, async (req, res) => {
          AND (
            $2 = 'vorgesetzter'
            OR (zugewiesen_an_id = $3 AND erteilt_von_id = $3)
-         )`,
+         )
+       RETURNING gruppe_id`,
       [aufgabeId, req.user.rolle, req.user.id]
     );
 
     if (result.rowCount === 0) {
       return res.status(403).json({ error: 'Aufgaben vom Vorgesetzten können nicht gelöscht werden' });
     }
+
+    const deletedGroupId = result.rows[0]?.gruppe_id;
+    if (deletedGroupId) {
+      await pool.query(
+        `DELETE FROM aufgaben_nachrichten
+         WHERE gruppe_id = $1
+           AND NOT EXISTS (SELECT 1 FROM aufgaben WHERE gruppe_id = $1)`,
+        [deletedGroupId]
+      );
+    }
+
     res.json({ success: true });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Löschen fehlgeschlagen' });
+  }
+});
+
+// 9. PRIVATER TICKET-CHAT (nur Zuweiser + alle aktuell zugewiesenen Personen)
+app.get('/api/aufgaben/:id/nachrichten', authMiddleware, async (req, res) => {
+  const aufgabeId = Number(req.params.id);
+  if (!Number.isInteger(aufgabeId) || aufgabeId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Aufgaben-ID' });
+  }
+
+  try {
+    const access = await getAuthorizedChatGroup(aufgabeId, req.user.id);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+
+    const msgRes = await pool.query(
+      `SELECT n.id,
+              n.sender_id,
+              (m.vorname || ' ' || m.nachname) AS sender_name,
+              m.rolle AS sender_rolle,
+              n.text,
+              n.erstellt_am
+       FROM aufgaben_nachrichten n
+       JOIN mitarbeiter m ON m.id = n.sender_id
+       WHERE n.gruppe_id = $1
+       ORDER BY n.id ASC`,
+      [access.gruppeId]
+    );
+
+    res.json({
+      gruppe_id: access.gruppeId,
+      teilnehmer: access.teilnehmer,
+      nachrichten: msgRes.rows
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Nachrichten konnten nicht geladen werden' });
+  }
+});
+
+app.post('/api/aufgaben/:id/nachrichten', authMiddleware, chatSendLimiter, async (req, res) => {
+  const aufgabeId = Number(req.params.id);
+  if (!Number.isInteger(aufgabeId) || aufgabeId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Aufgaben-ID' });
+  }
+
+  const cleanText = typeof req.body?.text === 'string'
+    ? req.body.text.replace(/\0/g, '').trim()
+    : '';
+  if (!cleanText) {
+    return res.status(400).json({ error: 'Bitte eine Nachricht eingeben' });
+  }
+  if (cleanText.length > 2000) {
+    return res.status(400).json({ error: 'Nachricht darf maximal 2.000 Zeichen lang sein' });
+  }
+
+  try {
+    const access = await getAuthorizedChatGroup(aufgabeId, req.user.id);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+
+    const insertRes = await pool.query(
+      `INSERT INTO aufgaben_nachrichten (gruppe_id, sender_id, text)
+       VALUES ($1, $2, $3)
+       RETURNING id, sender_id, text, erstellt_am`,
+      [access.gruppeId, req.user.id, cleanText]
+    );
+
+    const created = insertRes.rows[0];
+    const senderRes = await pool.query(
+      `SELECT (vorname || ' ' || nachname) AS sender_name, rolle AS sender_rolle
+       FROM mitarbeiter
+       WHERE id = $1`,
+      [req.user.id]
+    );
+
+    res.status(201).json({
+      ...created,
+      sender_name: senderRes.rows[0]?.sender_name || req.user.name || 'Mitarbeiter',
+      sender_rolle: senderRes.rows[0]?.sender_rolle || req.user.rolle
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Nachricht konnte nicht gesendet werden' });
   }
 });
 
