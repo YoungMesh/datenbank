@@ -490,6 +490,7 @@ function renderCalendar() {
     const weekStartKey = toDateKey(days[0]);
     const weekEndKey = toDateKey(days[6]);
     const lanes = packWeekSegments(datedTasks, weekStartKey, weekEndKey);
+    const laneStyle = getLaneSizingVars(lanes.length, calMode === 'month');
 
     const bgHtml = `
       <div class="cal-week-bg cal-grid-cols">
@@ -573,7 +574,7 @@ function renderCalendar() {
         ${bgHtml}
         <div class="cal-week-content">
           ${dayNumsHtml}
-          <div class="cal-lanes-wrap">${lanesHtml}</div>
+          <div class="cal-lanes-wrap" style="${laneStyle}">${lanesHtml}</div>
           ${addRowHtml}
         </div>
       </div>
