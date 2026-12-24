@@ -243,6 +243,10 @@ label {
   transition: background .18s ease, color .18s ease, box-shadow .18s ease;
 }
 
+#appScreen #portalViewNav .portal-tab-btn.hidden {
+  display: none;
+}
+
 #appScreen #portalViewNav .portal-tab-btn:hover { color: #1d1d1f; }
 
 #appScreen #portalViewNav .portal-tab-btn.active {
