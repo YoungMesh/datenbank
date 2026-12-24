@@ -1,5 +1,5 @@
 // ============================================================================
-// BECKER SOLINGEN – HAUPTANWENDUNG (Auth, API, Sanitizer, Aufgaben & Reiter)
+// BECKER SOLINGEN – HAUPTANWENDUNG (Auth, API, Sanitizer, Aufgaben, Chat & Reiter)
 // ============================================================================
 const ALLOWED_DESC_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'br', 'p', 'div']);
 const DROP_DESC_TAGS = new Set([
@@ -32,6 +32,16 @@ let openInfoTaskId = null;
 let popoverDraftIds = new Set();
 let popoverSearch = '';
 let popoverDeptFilter = 'alle';
+
+let openChatTaskId = null;
+let chatMessagesByGroup = new Map();
+let chatParticipantsByGroup = new Map();
+let chatDraftsByGroup = new Map();
+let chatSnapshotByGroup = new Map();
+let chatErrorByGroup = new Map();
+let chatLoadingTaskId = null;
+let chatSendingTaskId = null;
+let chatPollTimer = null;
 
 let lastTasksSnapshot = '';
 let isLoadingTasks = false;
@@ -101,6 +111,30 @@ function getMitarbeiterName(id) {
   return fromTask ? fromTask.empfaenger_name : 'Mitarbeiter';
 }
 
+function getTaskAssignees(task) {
+  if (Array.isArray(task.alle_empfaenger) && task.alle_empfaenger.length > 0) {
+    return task.alle_empfaenger.map(a => ({
+      id: Number(a.id),
+      name: String(a.name || getMitarbeiterName(a.id)),
+      status: a.status || 'offen'
+    }));
+  }
+  return [{
+    id: Number(task.empfaenger_id),
+    name: String(task.empfaenger_name || ''),
+    status: task.status || 'offen'
+  }];
+}
+
+function getTaskChatKey(taskOrId) {
+  if (taskOrId && typeof taskOrId === 'object') {
+    return String(taskOrId.gruppe_id || `legacy-${Number(taskOrId.id)}`);
+  }
+  const idNum = Number(taskOrId);
+  const found = tasks.find(t => Number(t.id) === idNum);
+  return found && found.gruppe_id ? String(found.gruppe_id) : `legacy-${idNum}`;
+}
+
 function getVisibleTasks() {
   return tasks.filter(t => {
     if (currentUser.rolle !== 'vorgesetzter' && t.status === 'erledigt' && t.erledigt_am) {
@@ -119,9 +153,306 @@ async function apiFetch(url, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && token) logout();
-    throw new Error(data.error || 'Anfrage fehlgeschlagen');
+    const err = new Error(data.error || 'Anfrage fehlgeschlagen');
+    err.status = res.status;
+    throw err;
   }
   return data;
+}
+
+// === Privater Ticket-Chat ===
+function stopChatPolling() {
+  if (chatPollTimer) {
+    clearInterval(chatPollTimer);
+    chatPollTimer = null;
+  }
+}
+
+function startChatPolling() {
+  stopChatPolling();
+  chatPollTimer = setInterval(() => {
+    if (!currentUser || openChatTaskId === null) {
+      stopChatPolling();
+      return;
+    }
+    if (document.visibilityState !== 'visible') return;
+    loadTaskChat(openChatTaskId, { silent: true });
+  }, 5000);
+}
+
+function resetChatState() {
+  stopChatPolling();
+  openChatTaskId = null;
+  chatMessagesByGroup = new Map();
+  chatParticipantsByGroup = new Map();
+  chatDraftsByGroup = new Map();
+  chatSnapshotByGroup = new Map();
+  chatErrorByGroup = new Map();
+  chatLoadingTaskId = null;
+  chatSendingTaskId = null;
+}
+
+function buildChatParticipantsHtml(chatKey) {
+  const participants = chatParticipantsByGroup.get(chatKey) || [];
+  if (participants.length === 0) {
+    return '<span class="task-chat-part-muted">Nur für Zuweiser und alle Zugewiesenen sichtbar</span>';
+  }
+  return participants.map(p => {
+    const isSelf = currentUser && Number(p.id) === Number(currentUser.id);
+    const roleTag = p.ist_auftraggeber ? ' · Zuweiser' : (p.rolle === 'vorgesetzter' ? ' · Vorges.' : '');
+    return `<span class="task-chat-part-chip ${isSelf ? 'is-self' : ''}">${escapeHtml(p.name)}${roleTag}</span>`;
+  }).join('');
+}
+
+function buildChatMessagesHtml(taskIdNum, chatKey) {
+  const messages = chatMessagesByGroup.get(chatKey) || [];
+  const errMsg = chatErrorByGroup.get(chatKey) || '';
+
+  if (chatLoadingTaskId === taskIdNum && messages.length === 0) {
+    return '<div class="task-chat-state">Nachrichten werden geladen…</div>';
+  }
+  if (errMsg && messages.length === 0) {
+    return `<div class="task-chat-state is-error">${escapeHtml(errMsg)}</div>`;
+  }
+  if (messages.length === 0) {
+    return '<div class="task-chat-state">Noch keine Nachrichten. Hier können alle Zugewiesenen und der Zuweiser ungestört schreiben.</div>';
+  }
+
+  const selfId = currentUser ? Number(currentUser.id) : -1;
+  return messages.map(m => {
+    const isMine = Number(m.sender_id) === selfId;
+    const roleLabel = !isMine && m.sender_rolle === 'vorgesetzter' ? ' · Vorges.' : '';
+    return `
+      <div class="task-chat-msg ${isMine ? 'is-mine' : 'is-other'}">
+        <div class="task-chat-meta">
+          <span class="task-chat-sender">${isMine ? 'Du' : escapeHtml(m.sender_name)}${roleLabel}</span>
+          <span class="task-chat-time">${formatDateTime(m.erstellt_am)}</span>
+        </div>
+        <div class="task-chat-bubble">${escapeHtml(m.text)}</div>
+      </div>
+    `;
+  }).join('') + (errMsg ? `<div class="task-chat-state is-error">${escapeHtml(errMsg)}</div>` : '');
+}
+
+function updateTaskChatBadges(chatKey, newCount) {
+  tasks.forEach(t => {
+    if (getTaskChatKey(t) === chatKey) {
+      t.chat_anzahl = newCount;
+      const badge = document.getElementById(`chatCount-${Number(t.id)}`);
+      if (badge) {
+        badge.textContent = newCount;
+        badge.classList.toggle('has-msgs', newCount > 0);
+      }
+    }
+  });
+}
+
+function refreshOpenChatDom(taskIdNum, { scrollToBottom = false } = {}) {
+  const chatKey = getTaskChatKey(taskIdNum);
+  const msgEl = document.getElementById(`chatMessages-${taskIdNum}`);
+  const partEl = document.getElementById(`chatParticipants-${taskIdNum}`);
+  const wasNearBottom = msgEl ? (msgEl.scrollHeight - msgEl.scrollTop - msgEl.clientHeight < 70) : true;
+
+  if (partEl) partEl.innerHTML = buildChatParticipantsHtml(chatKey);
+  if (msgEl) {
+    msgEl.innerHTML = buildChatMessagesHtml(taskIdNum, chatKey);
+    if (scrollToBottom || wasNearBottom) {
+      msgEl.scrollTop = msgEl.scrollHeight;
+    }
+  }
+}
+
+async function loadTaskChat(taskId, { silent = false, scrollToBottom = false } = {}) {
+  const taskIdNum = Number(taskId);
+  if (!currentUser || !Number.isInteger(taskIdNum)) return;
+  const chatKey = getTaskChatKey(taskIdNum);
+
+  if (!silent) {
+    chatLoadingTaskId = taskIdNum;
+    chatErrorByGroup.delete(chatKey);
+    if (openChatTaskId === taskIdNum) refreshOpenChatDom(taskIdNum);
+  }
+
+  try {
+    const data = await apiFetch(`/api/aufgaben/${taskIdNum}/nachrichten`);
+    if (!currentUser) return;
+
+    const resolvedKey = data.gruppe_id ? String(data.gruppe_id) : chatKey;
+    const participants = Array.isArray(data.teilnehmer) ? data.teilnehmer : [];
+    const messages = Array.isArray(data.nachrichten) ? data.nachrichten : [];
+    const nextSnap = JSON.stringify({ participants, messages });
+
+    chatErrorByGroup.delete(resolvedKey);
+    if (chatLoadingTaskId === taskIdNum) chatLoadingTaskId = null;
+
+    if (silent && chatSnapshotByGroup.get(resolvedKey) === nextSnap) {
+      return;
+    }
+
+    chatSnapshotByGroup.set(resolvedKey, nextSnap);
+    chatParticipantsByGroup.set(resolvedKey, participants);
+    chatMessagesByGroup.set(resolvedKey, messages);
+    updateTaskChatBadges(resolvedKey, messages.length);
+
+    if (openChatTaskId !== null && getTaskChatKey(openChatTaskId) === resolvedKey) {
+      refreshOpenChatDom(openChatTaskId, { scrollToBottom });
+    }
+  } catch (err) {
+    if (chatLoadingTaskId === taskIdNum) chatLoadingTaskId = null;
+    if (!currentUser) return;
+
+    if (err.status === 403 || err.status === 404) {
+      stopChatPolling();
+    }
+    chatErrorByGroup.set(chatKey, err.message || 'Chat konnte nicht geladen werden.');
+    if (openChatTaskId !== null && getTaskChatKey(openChatTaskId) === chatKey) {
+      refreshOpenChatDom(openChatTaskId);
+    }
+  }
+}
+
+function toggleTaskChat(taskId, event) {
+  if (event) event.stopPropagation();
+  const numericId = Number(taskId);
+  closeEmpFilterDropdown();
+
+  if (openChatTaskId === numericId) {
+    closeTaskChat();
+    return;
+  }
+
+  openPopoverTaskId = null;
+  openInfoTaskId = null;
+  popoverDraftIds = new Set();
+  openChatTaskId = numericId;
+  renderTasks();
+
+  const msgEl = document.getElementById(`chatMessages-${numericId}`);
+  if (msgEl) msgEl.scrollTop = msgEl.scrollHeight;
+
+  loadTaskChat(numericId, { silent: false, scrollToBottom: true });
+  startChatPolling();
+
+  if (canAutoFocusSearch()) {
+    setTimeout(() => document.getElementById(`chatInput-${numericId}`)?.focus(), 20);
+  }
+}
+
+function closeTaskChat(event) {
+  if (event) event.stopPropagation();
+  if (openChatTaskId === null) return;
+  openChatTaskId = null;
+  stopChatPolling();
+  renderTasks();
+}
+
+function onChatDraftInput(taskId, val) {
+  chatDraftsByGroup.set(getTaskChatKey(taskId), val);
+}
+
+function onChatInputKeydown(taskId, event) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    sendTaskChatMessage(taskId, event);
+  }
+}
+
+async function sendTaskChatMessage(taskId, event) {
+  if (event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  const taskIdNum = Number(taskId);
+  if (!currentUser || chatSendingTaskId === taskIdNum) return;
+
+  const chatKey = getTaskChatKey(taskIdNum);
+  const inputEl = document.getElementById(`chatInput-${taskIdNum}`);
+  const sendBtn = document.getElementById(`chatSendBtn-${taskIdNum}`);
+  const rawText = inputEl ? inputEl.value : (chatDraftsByGroup.get(chatKey) || '');
+  const text = rawText.trim();
+  if (!text) return;
+
+  chatSendingTaskId = taskIdNum;
+  if (sendBtn) {
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Sendet…';
+  }
+
+  try {
+    const created = await apiFetch(`/api/aufgaben/${taskIdNum}/nachrichten`, {
+      method: 'POST',
+      body: JSON.stringify({ text })
+    });
+    if (!currentUser) return;
+
+    chatDraftsByGroup.set(chatKey, '');
+    if (inputEl) inputEl.value = '';
+    chatErrorByGroup.delete(chatKey);
+
+    const existing = chatMessagesByGroup.get(chatKey) || [];
+    const updated = [...existing, created];
+    const participants = chatParticipantsByGroup.get(chatKey) || [];
+    chatMessagesByGroup.set(chatKey, updated);
+    chatSnapshotByGroup.set(chatKey, JSON.stringify({ participants, messages: updated }));
+    updateTaskChatBadges(chatKey, updated.length);
+
+    if (openChatTaskId !== null && getTaskChatKey(openChatTaskId) === chatKey) {
+      refreshOpenChatDom(openChatTaskId, { scrollToBottom: true });
+      document.getElementById(`chatInput-${openChatTaskId}`)?.focus();
+    }
+  } catch (err) {
+    if (!currentUser) return;
+    chatErrorByGroup.set(chatKey, err.message || 'Nachricht konnte nicht gesendet werden.');
+    if (openChatTaskId !== null && getTaskChatKey(openChatTaskId) === chatKey) {
+      refreshOpenChatDom(openChatTaskId);
+    }
+    showToast(err.message || 'Nachricht konnte nicht gesendet werden.', true);
+  } finally {
+    if (chatSendingTaskId === taskIdNum) chatSendingTaskId = null;
+    const btn = document.getElementById(`chatSendBtn-${taskIdNum}`);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Senden';
+    }
+  }
+}
+
+function renderTaskChatDrawerHtml(task) {
+  const taskIdNum = Number(task.id);
+  const chatKey = getTaskChatKey(task);
+  const draft = chatDraftsByGroup.get(chatKey) || '';
+  const isSending = chatSendingTaskId === taskIdNum;
+
+  return `
+    <div id="chatDrawer-${taskIdNum}" class="task-chat-drawer" onclick="event.stopPropagation()">
+      <div class="task-chat-header">
+        <div class="task-chat-title-wrap">
+          <span class="task-chat-title">Privater Ticket-Chat</span>
+          <div id="chatParticipants-${taskIdNum}" class="task-chat-participants">
+            ${buildChatParticipantsHtml(chatKey)}
+          </div>
+        </div>
+        <button type="button" onclick="closeTaskChat(event)" class="task-chat-close" title="Chat schließen" aria-label="Chat schließen">✕</button>
+      </div>
+      <div id="chatMessages-${taskIdNum}" class="task-chat-messages">
+        ${buildChatMessagesHtml(taskIdNum, chatKey)}
+      </div>
+      <form class="task-chat-form" onsubmit="sendTaskChatMessage(${taskIdNum}, event)">
+        <textarea
+          id="chatInput-${taskIdNum}"
+          class="task-chat-input"
+          rows="1"
+          maxlength="2000"
+          placeholder="Nachricht schreiben… (Enter = Senden)"
+          oninput="onChatDraftInput(${taskIdNum}, this.value)"
+          onkeydown="onChatInputKeydown(${taskIdNum}, event)"
+        >${escapeHtml(draft)}</textarea>
+        <button id="chatSendBtn-${taskIdNum}" type="submit" class="task-chat-send" ${isSending ? 'disabled' : ''}>
+          ${isSending ? 'Sendet…' : 'Senden'}
+        </button>
+      </form>
+    </div>
+  `;
 }
 
 // === Login / Registrierung / Logout ===
@@ -208,6 +539,7 @@ function logout() {
   popoverDraftIds = new Set();
   popoverSearch = '';
   popoverDeptFilter = 'alle';
+  resetChatState();
   lastTasksSnapshot = '';
   isLoadingTasks = false;
   knownTaskIds = new Set();
@@ -447,9 +779,10 @@ function setActiveView(view) {
 
   openPopoverTaskId = null;
   openInfoTaskId = null;
+  openChatTaskId = null;
+  stopChatPolling();
   popoverDraftIds = new Set();
 
-  // Übernimmt die ausgewählte Person nahtlos von "Mitarbeiter" in den Kalender
   if (activeView === 'calendar' && prevView === 'employees' && isBoss) {
     calScope = 'employees';
     calSelectedDept = selectedDeptFilter;
@@ -468,7 +801,7 @@ function setActiveView(view) {
           syncCreateDeptUI();
           if (createPickerOpen) renderCreatePickerList();
           if (activeView === 'calendar') renderCalendar();
-          else if (openPopoverTaskId === null && openInfoTaskId === null) renderTasks();
+          else if (openPopoverTaskId === null && openInfoTaskId === null && openChatTaskId === null) renderTasks();
         }
       })
       .catch(() => {});
@@ -655,6 +988,8 @@ function onEmpFilterDeptChange(val) {
   selectedDeptFilter = val || 'alle';
   openPopoverTaskId = null;
   openInfoTaskId = null;
+  openChatTaskId = null;
+  stopChatPolling();
   popoverDraftIds = new Set();
   renderTasks();
 }
@@ -664,6 +999,8 @@ function selectEmployeeFilter(empId) {
   closeEmpFilterDropdown();
   openPopoverTaskId = null;
   openInfoTaskId = null;
+  openChatTaskId = null;
+  stopChatPolling();
   popoverDraftIds = new Set();
   renderTasks();
 }
@@ -701,6 +1038,7 @@ async function enterPortal(user) {
   hasLoadedInitialTasks = false;
   openPopoverTaskId = null;
   openInfoTaskId = null;
+  resetChatState();
   popoverDraftIds = new Set();
   popoverSearch = '';
   popoverDeptFilter = 'alle';
@@ -733,12 +1071,12 @@ async function enterPortal(user) {
 
 async function loadTasks({ silent = false, force = false } = {}) {
   if (!currentUser || isLoadingTasks) return;
-  if (silent && (openPopoverTaskId !== null || openInfoTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
+  if (silent && (openPopoverTaskId !== null || openInfoTaskId !== null || openChatTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
 
   isLoadingTasks = true;
   try {
     const freshTasks = await apiFetch('/api/aufgaben');
-    if (silent && (openPopoverTaskId !== null || openInfoTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
+    if (silent && (openPopoverTaskId !== null || openInfoTaskId !== null || openChatTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
 
     const nextSnapshot = JSON.stringify(freshTasks);
     if (!force && nextSnapshot === lastTasksSnapshot) return;
@@ -828,6 +1166,10 @@ async function toggleTaskStatus(id, currentStatus) {
 async function deleteTask(id) {
   openPopoverTaskId = null;
   openInfoTaskId = null;
+  if (openChatTaskId === Number(id)) {
+    openChatTaskId = null;
+    stopChatPolling();
+  }
   popoverDraftIds = new Set();
   try {
     await apiFetch(`/api/aufgaben/${id}`, { method: 'DELETE' });
@@ -978,6 +1320,15 @@ async function saveReassign(taskId, event) {
     isSavingReassign = false;
     await loadTasks({ force: true });
 
+    if (openChatTaskId !== null) {
+      const changedKey = getTaskChatKey(numericTaskId);
+      const openKey = getTaskChatKey(openChatTaskId);
+      if (openChatTaskId === numericTaskId || changedKey === openKey) {
+        chatSnapshotByGroup.delete(openKey);
+        loadTaskChat(openChatTaskId, { silent: false });
+      }
+    }
+
     const parts = [];
     if (result?.transferred_to_id) parts.push(`Übertragen an: ${getMitarbeiterName(result.transferred_to_id)}`);
     if (Array.isArray(result?.created_for_ids) && result.created_for_ids.length > 0) {
@@ -1000,6 +1351,8 @@ function setFilter(f) {
   currentFilter = f;
   openPopoverTaskId = null;
   openInfoTaskId = null;
+  openChatTaskId = null;
+  stopChatPolling();
   popoverDraftIds = new Set();
   ['alle', 'offen', 'vorgesetzter', 'selbst', 'erledigt'].forEach(key => {
     const btn = document.getElementById('f-' + key);
@@ -1021,7 +1374,6 @@ function renderTasks({ animateNew = false } = {}) {
   const isBoss = currentUser.rolle === 'vorgesetzter';
   const selfId = Number(currentUser.id);
 
-  // Badges für alle Reiter aktualisieren
   const mineTasks = isBoss ? visibleTasks.filter(t => Number(t.empfaenger_id) === selfId) : visibleTasks;
   const mineOpen = mineTasks.filter(t => t.status !== 'erledigt').length;
   const mineBadge = document.getElementById('tabMineCount');
@@ -1067,6 +1419,11 @@ function renderTasks({ animateNew = false } = {}) {
     return true;
   });
 
+  if (openChatTaskId !== null && !filtered.some(t => Number(t.id) === openChatTaskId)) {
+    openChatTaskId = null;
+    stopChatPolling();
+  }
+
   const listEl = document.getElementById('taskList');
   if (filtered.length === 0) {
     let emptyText = 'Keine Aufgaben in dieser Ansicht vorhanden.';
@@ -1082,6 +1439,9 @@ function renderTasks({ animateNew = false } = {}) {
     return;
   }
 
+  const prevChatEl = openChatTaskId !== null ? document.getElementById(`chatMessages-${openChatTaskId}`) : null;
+  const prevChatScroll = prevChatEl ? prevChatEl.scrollTop : null;
+
   const realDepts = getRealDepartmentsFromList(allMitarbeiter);
   const showPopoverDept = realDepts.length > 0;
   const popoverDeptOptions = ['alle', ...realDepts];
@@ -1095,16 +1455,25 @@ function renderTasks({ animateNew = false } = {}) {
 
   listEl.innerHTML = filtered.map(t => {
     const taskIdNum = Number(t.id);
+    const chatKey = getTaskChatKey(t);
     const isDone = t.status === 'erledigt';
     const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
     const canDelete = isBoss || !isBossTask;
     const isPopoverOpen = openPopoverTaskId === taskIdNum;
     const isInfoOpen = openInfoTaskId === taskIdNum;
+    const isChatOpen = openChatTaskId === taskIdNum;
     const isNewCard = animateNew && !knownTaskIds.has(taskIdNum);
     const safeDescHtml = t.beschreibung ? sanitizeRichHtmlClient(t.beschreibung) : '';
     const prioClass = Object.hasOwn(prioColors, t.prioritaet) ? prioColors[t.prioritaet] : prioColors.mittel;
     const dueKey = parseLocalDateKey(t.faellig_am);
     const dueText = dueKey ? new Date(dueKey + 'T12:00:00').toLocaleDateString('de-DE') : 'Keine Frist';
+
+    const assignees = getTaskAssignees(t);
+    const hasMultipleAssignees = assignees.length > 1;
+    const chatCount = Number(
+      chatMessagesByGroup.has(chatKey) ? chatMessagesByGroup.get(chatKey).length : (t.chat_anzahl || 0)
+    );
+    const showChat = isBossTask || hasMultipleAssignees || chatCount > 0;
 
     const buildReassignPopoverHtml = (alignRight = false) => isPopoverOpen ? `
       <div id="popover-${taskIdNum}" class="assignee-popover ${alignRight ? 'assignee-popover--right' : ''}" onclick="event.stopPropagation()">
@@ -1131,16 +1500,34 @@ function renderTasks({ animateNew = false } = {}) {
       </div>
     ` : '';
 
+    const assigneePillsHtml = assignees.map(a => {
+      const aDone = a.status === 'erledigt';
+      const isSelf = a.id === selfId;
+      return `<span class="assignee-chip ${aDone ? 'is-done' : ''} ${isSelf ? 'is-self' : ''}" title="${aDone ? 'Erledigt' : 'Offen'}">${escapeHtml(a.name)}${aDone ? ' <span class="assignee-chip-check" aria-hidden="true">✓</span>' : ''}</span>`;
+    }).join('');
+
     const assigneeBlock = isBoss && allMitarbeiter.length > 0
-      ? `
-        <span class="assignee-popover-wrap">
-          <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-trigger">
-            ${escapeHtml(t.empfaenger_name)} <span class="picker-caret">▾</span>
-          </button>
-          ${buildReassignPopoverHtml(false)}
-        </span>
-      `
-      : `<strong class="text-ink">${escapeHtml(t.empfaenger_name)}</strong>`;
+      ? (hasMultipleAssignees
+          ? `
+            <span class="assignee-multi-wrap">
+              ${assigneePillsHtml}
+              <span class="assignee-popover-wrap">
+                <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-change-btn" title="Zuweisung ändern">Ändern ▾</button>
+                ${buildReassignPopoverHtml(false)}
+              </span>
+            </span>
+          `
+          : `
+            <span class="assignee-popover-wrap">
+              <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-trigger">
+                ${escapeHtml(t.empfaenger_name)} <span class="picker-caret">▾</span>
+              </button>
+              ${buildReassignPopoverHtml(false)}
+            </span>
+          `)
+      : (hasMultipleAssignees
+          ? `<span class="assignee-multi-wrap">${assigneePillsHtml}</span>`
+          : `<strong class="text-ink">${escapeHtml(t.empfaenger_name)}</strong>`);
 
     const infoActionHtml = !isBossTask ? `
       <span class="task-info-wrap assignee-popover-wrap">
@@ -1158,9 +1545,9 @@ function renderTasks({ animateNew = false } = {}) {
               <span class="task-info-value">${escapeHtml(t.auftraggeber_name)} (${t.auftraggeber_rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})</span>
             </div>
             <div class="task-info-row">
-              <span class="task-info-label">Zugewiesen an</span>
+              <span class="task-info-label">Zugewiesen an${hasMultipleAssignees ? ` (${assignees.length})` : ''}</span>
               <span class="task-info-value-row">
-                <span class="task-info-value">${escapeHtml(t.empfaenger_name)}</span>
+                <span class="task-info-value">${escapeHtml(assignees.map(a => a.name).join(', '))}</span>
                 ${isBoss && allMitarbeiter.length > 0 ? `<button type="button" onclick="openReassignFromInfo(${taskIdNum}, event)" class="assignee-action-link">Ändern</button>` : ''}
               </span>
             </div>
@@ -1178,8 +1565,25 @@ function renderTasks({ animateNew = false } = {}) {
       </span>
     ` : '';
 
+    const chatBarHtml = showChat ? `
+      <div class="task-chat-bar ${isBossTask ? '' : 'task-chat-bar--standalone'}">
+        <button
+          type="button"
+          onclick="toggleTaskChat(${taskIdNum}, event)"
+          class="task-chat-toggle ${isChatOpen ? 'active' : ''}"
+          aria-expanded="${isChatOpen}"
+        >
+          <span aria-hidden="true">💬</span>
+          <span>Chat</span>
+          <span id="chatCount-${taskIdNum}" class="task-chat-count ${chatCount > 0 ? 'has-msgs' : ''}">${chatCount}</span>
+        </button>
+        <span class="task-chat-hint">${hasMultipleAssignees ? `Privat · Zuweiser + ${assignees.length} Zugewiesene` : 'Privat · Zuweiser & Zugewiesene/r'}</span>
+      </div>
+      ${isChatOpen ? renderTaskChatDrawerHtml(t) : ''}
+    ` : '';
+
     return `
-      <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${(isPopoverOpen || isInfoOpen) ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
+      <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${(isPopoverOpen || isInfoOpen || isChatOpen) ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="space-y-1.5">
             <div class="flex flex-wrap items-center gap-2">
@@ -1204,14 +1608,20 @@ function renderTasks({ animateNew = false } = {}) {
         ${isBossTask ? `
           <div class="mt-4 pt-3 border-t border-sandBorder grid sm:grid-cols-2 gap-2 text-xs text-muted">
             <div><span class="text-subtle">Erteilt von:</span> <strong class="text-ink">${escapeHtml(t.auftraggeber_name)}</strong> (${t.auftraggeber_rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'})</div>
-            <div><span class="text-subtle">Zugewiesen an:</span> ${assigneeBlock}</div>
+            <div class="assignee-meta-cell"><span class="text-subtle">Zugewiesen an${hasMultipleAssignees ? ` (${assignees.length})` : ''}:</span> ${assigneeBlock}</div>
             <div><span class="text-subtle">Erteilt am:</span> <strong class="text-ink">${formatDateTime(t.erteilt_am)}</strong></div>
             <div>${isDone && t.erledigt_am ? `<span class="text-sage font-semibold">Erledigt am: ${formatDateTime(t.erledigt_am)}</span>` : `<span class="text-subtle">Fällig am:</span> <strong class="text-ink">${escapeHtml(dueText)}</strong>`}</div>
           </div>
         ` : ''}
+        ${chatBarHtml}
       </div>
     `;
   }).join('');
+
+  if (openChatTaskId !== null && prevChatScroll !== null) {
+    const nextChatEl = document.getElementById(`chatMessages-${openChatTaskId}`);
+    if (nextChatEl) nextChatEl.scrollTop = prevChatScroll;
+  }
 
   knownTaskIds = new Set(tasks.map(t => Number(t.id)));
 }
@@ -1251,6 +1661,8 @@ document.addEventListener('keydown', (e) => {
     closeAssigneePopover();
   } else if (openInfoTaskId !== null) {
     closeInfoPopover();
+  } else if (openChatTaskId !== null) {
+    closeTaskChat();
   } else if (empFilterDropdownOpen) {
     closeEmpFilterDropdown();
   } else if (createPickerOpen) {
@@ -1259,9 +1671,12 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && currentUser &&
-      openPopoverTaskId === null && openInfoTaskId === null && !isSavingReassign && !empFilterDropdownOpen && !isCalendarBlockingRefresh()) {
-    loadTasks({ silent: true });
+  if (document.visibilityState === 'visible' && currentUser) {
+    if (openChatTaskId !== null) {
+      loadTaskChat(openChatTaskId, { silent: true });
+    } else if (openPopoverTaskId === null && openInfoTaskId === null && !isSavingReassign && !empFilterDropdownOpen && !isCalendarBlockingRefresh()) {
+      loadTasks({ silent: true });
+    }
   }
 });
 
