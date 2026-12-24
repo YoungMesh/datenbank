@@ -1,6 +1,3 @@
-// ============================================================================
-// BECKER SOLINGEN – HAUPTANWENDUNG (Auth, API, Sanitizer, Aufgaben, Chat & Reiter)
-// ============================================================================
 const ALLOWED_DESC_TAGS = new Set(['b', 'strong', 'i', 'em', 'u', 'ul', 'ol', 'li', 'br', 'p', 'div']);
 const DROP_DESC_TAGS = new Set([
   'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
@@ -10,7 +7,7 @@ const DROP_DESC_TAGS = new Set([
 let currentUser = null;
 let tasks = [];
 let currentFilter = 'alle';
-let activeView = 'mine'; // 'mine' | 'employees' | 'calendar'
+let activeView = 'mine';
 let selectedEmployeeId = 'alle';
 let selectedDeptFilter = 'alle';
 
@@ -50,9 +47,8 @@ let hasLoadedInitialTasks = false;
 let isSavingReassign = false;
 let toastTimer = null;
 
-// === Benachrichtigungs-Sound (MP3) ===
 const NOTIFICATION_SOUND_URL = '/notification.mp3';
-const NOTIFICATION_SOUND_VOLUME = 0.6; // 0.0 (stumm) bis 1.0 (volle Lautstärke)
+const NOTIFICATION_SOUND_VOLUME = 0.6;
 let notificationAudio = null;
 let audioUnlocked = false;
 let audioUnlockInFlight = false;
@@ -71,7 +67,6 @@ function initNotificationAudio() {
   return notificationAudio;
 }
 
-// Browser erlauben Sounds erst nach dem ersten Klick/Tastendruck im Tab
 function tryUnlockNotificationAudio() {
   if (audioUnlocked || audioUnlockInFlight) return;
   const audio = initNotificationAudio();
@@ -117,14 +112,14 @@ function updateSoundToggleButton() {
   const btn = document.getElementById('soundToggleBtn');
   if (!btn) return;
   if (soundEnabled) {
-    btn.textContent = '🔔 Ton an';
+    btn.textContent = 'Ton an';
     btn.style.background = '#ffffff';
     btn.style.color = '#1d1d1f';
     btn.style.border = '1px solid #d2d2d7';
     btn.title = 'Benachrichtigungs-Sound ausschalten';
     btn.setAttribute('aria-pressed', 'true');
   } else {
-    btn.textContent = '🔕 Ton aus';
+    btn.textContent = 'Ton aus';
     btn.style.background = '#f2f2f7';
     btn.style.color = '#6e6e73';
     btn.style.border = '1px solid #d2d2d7';
@@ -179,7 +174,7 @@ function ensureSoundToggleButton() {
 function playNotificationSound() {
   if (!soundEnabled) return;
   const now = Date.now();
-  if (now - lastSoundPlayedAt < 1500) return; // Kein Doppel-Sound bei mehreren Treffern
+  if (now - lastSoundPlayedAt < 1500) return;
   const audio = initNotificationAudio();
   if (!audio) return;
   lastSoundPlayedAt = now;
@@ -208,7 +203,7 @@ function syncUnreadSoundState(taskList, { allowSound = true } = {}) {
   if (hasUnreadBaseline && allowSound) {
     const openChatKey = openChatTaskId !== null ? getTaskChatKey(openChatTaskId) : null;
     for (const [key, cnt] of nextUnreadByGroup) {
-      if (key === openChatKey) continue; // Offener Chat wird direkt in loadTaskChat geprüft
+      if (key === openChatKey) continue;
       if (cnt > (lastUnreadByGroup.get(key) || 0)) {
         hasNewUnread = true;
         break;
@@ -233,7 +228,7 @@ function stopBackgroundPoll() {
 
 function startBackgroundPoll() {
   stopBackgroundPoll();
-  // Prüft alle 10 Sek. auf neue Nachrichten – auch auf anderen Tabs
+
   backgroundPollTimer = setInterval(() => {
     if (!currentUser) return;
     loadTasks({ silent: true });
@@ -374,7 +369,6 @@ async function apiFetch(url, options = {}) {
   return data;
 }
 
-// === Privater Ticket-Chat ===
 function stopChatPolling() {
   if (chatPollTimer) {
     clearInterval(chatPollTimer);
@@ -516,13 +510,12 @@ async function loadTaskChat(taskId, { silent = false, scrollToBottom = false } =
     );
     lastSeenChatMsgIdByGroup.set(resolvedKey, Math.max(prevMaxId || 0, maxMsgId));
 
-    // Beim Laden/Pollen des geöffneten Chats wurde serverseitig als gelesen markiert
     updateTaskChatBadges(resolvedKey, 0, messages.length);
 
     if (hasIncomingNewMsg) {
       playNotificationSound();
     }
-    
+
     if (silent && chatSnapshotByGroup.get(resolvedKey) === nextSnap) {
       return;
     }
@@ -563,7 +556,6 @@ function toggleTaskChat(taskId, event) {
   popoverDraftIds = new Set();
   openChatTaskId = numericId;
 
-  // Zahl sofort beim Anklicken ausblenden (Server bestätigt direkt beim Laden)
   updateTaskChatBadges(getTaskChatKey(numericId), 0);
   renderTasks();
 
@@ -695,7 +687,6 @@ function renderTaskChatDrawerHtml(task) {
   `;
 }
 
-// === Login / Registrierung / Logout ===
 function switchAuthTab(tab) {
   document.getElementById('authError').classList.add('hidden');
   const isLogin = tab === 'login';
@@ -750,7 +741,7 @@ async function handleRegister(e) {
       })
     });
     if (!data.token) {
-      // E-Mail-Bestätigung ist aktiv: erst Link anklicken, dann anmelden
+
       document.getElementById('registerForm').reset();
       switchAuthTab('login');
       showAuthInfo(data.message);
@@ -810,7 +801,6 @@ function logout() {
   document.getElementById('authScreen').classList.remove('hidden');
 }
 
-// === "Neue Aufgabe" Picker ===
 function syncCreateDeptUI() {
   const deptRow = document.getElementById('createDeptRow');
   const deptSel = document.getElementById('createDeptSelect');
@@ -999,7 +989,6 @@ async function refreshMitarbeiter() {
   return true;
 }
 
-// === Reiter-Navigation (Meine Aufgaben | Mitarbeiter | Kalender | Projekte | Nachrichten) ===
 function updateViewTabsUI() {
   if (!currentUser) return;
   const isBoss = currentUser.rolle === 'vorgesetzter';
@@ -1059,7 +1048,6 @@ function setActiveView(view) {
   if (typeof stopProjectChatPolling === 'function') stopProjectChatPolling();
   if (typeof stopDmPolling === 'function') stopDmPolling();
 
-  // Beim Klick auf "Projekte" immer zur Übersicht zurück (oder beim Verlassen Projekt schließen)
   if (activeView === 'projects' && prevView === 'projects' && typeof activeProjectId === 'number' && activeProjectId !== null) {
     closeActiveProject();
     return;
@@ -1113,7 +1101,6 @@ function setActiveView(view) {
   }
 }
 
-// === Mitarbeiter-Verzeichnis & Filter im Reiter "Mitarbeiter" ===
 function buildEmployeeDirectory(employeeTasks) {
   const empMap = new Map();
   const selfId = Number(currentUser.id);
@@ -1345,8 +1332,6 @@ function setTaskDueToToday({ force = true } = {}) {
   }
 }
 
-
-// === Portal-Start & Aufgaben-CRUD ===
 async function enterPortal(user) {
   currentUser = user;
   activeView = 'mine';
@@ -1415,7 +1400,7 @@ async function loadTasks({ silent = false, force = false } = {}) {
 
   isLoadingTasks = true;
   try {
-    // Ältere erledigte Aufgaben nur laden, wenn die Ansicht sie braucht
+
     const needsHistory = activeView !== 'mine' || currentFilter === 'erledigt';
     const freshTasks = await apiFetch(needsHistory ? '/api/aufgaben?alle=1' : '/api/aufgaben');
     const stillBlocked = silent && (openPopoverTaskId !== null || openInfoTaskId !== null || openChatTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh());
@@ -1434,7 +1419,7 @@ async function loadTasks({ silent = false, force = false } = {}) {
 
     if (isInsideProjectWorkspace() && typeof loadProjectTasks === 'function') {
       await loadProjectTasks({ silent, force });
-      renderTasks({ animateNew: false }); // Globale Badges aktualisieren
+      renderTasks({ animateNew: false });
       hasLoadedInitialTasks = true;
       return;
     }
@@ -1540,7 +1525,6 @@ async function deleteTask(id) {
   }
 }
 
-// === Karten-Popovers ("Zugewiesen an" & Info-Symbol "i") ===
 function buildPopoverListHtml(task) {
   const taskIdNum = Number(task.id);
   const matches = allMitarbeiter.filter(m => {
@@ -1707,7 +1691,6 @@ async function saveReassign(taskId, event) {
   }
 }
 
-// === Filter & Rendering ===
 function setFilter(f) {
   currentFilter = f;
   openPopoverTaskId = null;
@@ -2001,7 +1984,6 @@ function renderTasks({ animateNew = false } = {}) {
   knownTaskIds = new Set(getWorkspaceTasks().map(t => Number(t.id)));
 }
 
-// === Globale Listener ===
 document.addEventListener('click', (e) => {
   if (openPopoverTaskId !== null && !isSavingReassign && !e.target.closest('.assignee-popover-wrap')) {
     closeAssigneePopover();
@@ -2065,7 +2047,6 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 
-// === Start ===
 (async function init() {
   document.addEventListener('pointerdown', tryUnlockNotificationAudio);
   document.addEventListener('keydown', tryUnlockNotificationAudio);

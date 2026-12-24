@@ -1,6 +1,3 @@
-// ============================================================================
-// BECKER SOLINGEN – GEMEINSAME MITARBEITER- & ABTEILUNGS-PICKER-HILFSFUNKTIONEN
-// ============================================================================
 const MAX_PICKER_ROWS = 80;
 const BULK_CONFIRM_THRESHOLD = 15;
 

@@ -1,5 +1,3 @@
-/* Becker Solingen – Apple-inspirierter, minimalistischer UI-Look */
-
 :root {
   --page: #f5f5f7;
   --surface: #ffffff;
@@ -80,7 +78,6 @@ label {
 
 ::selection { background: rgba(0, 113, 227, .16); }
 
-/* === Auth Screen === */
 #authScreen {
   padding: clamp(18px, 4vw, 56px) !important;
   animation: rise-in .7s var(--ease) both;
@@ -174,7 +171,6 @@ label {
 
 #authError { border-radius: 12px !important; }
 
-/* === App Shell & Header === */
 #appScreen { animation: fade-in .55s var(--ease) both; }
 
 #appScreen header {
@@ -335,7 +331,6 @@ label {
   .app-footer-inner { padding: 14px 16px; }
 }
 
-/* === Zentrale Reiter-Navigation === */
 .portal-view-nav {
   display: flex;
   align-items: center;
@@ -408,7 +403,6 @@ label {
   color: #fff;
 }
 
-/* === KPI-Leiste & Aufgaben-Layout === */
 #appScreen #kpiGrid {
   gap: 14px !important;
   margin-bottom: 24px !important;
@@ -494,7 +488,6 @@ label {
 #appScreen button.bg-bronze:hover,
 #appScreen button.bg-sage:hover { background: var(--accent-hover) !important; }
 
-/* === Kompakte Filterleiste === */
 #appScreen #taskFilterBar {
   display: flex;
   flex-wrap: wrap;
@@ -554,7 +547,6 @@ label {
   text-decoration: none;
 }
 
-/* === Aufgabenkarten === */
 #appScreen #taskList { gap: 12px !important; }
 
 #appScreen #taskList > div {
@@ -589,7 +581,6 @@ label {
 #appScreen .rounded-2xl { border-radius: 18px !important; }
 #appScreen .rounded-xl { border-radius: 12px !important; }
 
-/* === Rich-Text-Editor === */
 .rich-editor {
   border: 1px solid #d2d2d7 !important;
   border-radius: 12px !important;
@@ -632,7 +623,6 @@ label {
 .rich-input ol, .task-desc-content ol { list-style-type: decimal; padding-left: 20px; margin: 6px 0; }
 .task-desc-content b, .task-desc-content strong { color: var(--ink); font-weight: 650; }
 
-/* === Gemeinsame Mitarbeiter-Picker === */
 #appScreen .picker-search-wrap {
   position: relative;
   display: flex;
@@ -727,7 +717,6 @@ label {
 .picker-empty { padding: 16px 10px; text-align: center; font-size: 12px; color: #86868b; }
 .picker-trunc-note { padding: 6px 8px 4px; text-align: center; font-size: 11px; color: #86868b; border-top: 1px dashed #ededf0; margin-top: 4px; }
 
-/* === Mitarbeiter-Filterleiste === */
 #employeeFilterBar {
   background: #fff;
   border: 1px solid rgba(0, 0, 0, .06);
@@ -875,7 +864,6 @@ label {
 #appScreen button.emp-filter-reset:hover { background: #e9e9ed !important; color: #1d1d1f !important; }
 .emp-filter-meta { margin-left: auto; font-size: 11.5px; font-weight: 500; color: #6e6e73; white-space: nowrap; }
 
-/* === "Zuweisen an" Chips & Picker === */
 #createSelectedChips {
   display: flex;
   flex-wrap: wrap;
@@ -988,7 +976,6 @@ label {
 
 #appScreen button.picker-done-btn:hover { background: #0077ed !important; }
 
-/* === Checkbox-Zeilen & Karten-Popover === */
 #appScreen input[type="checkbox"].assignee-check {
   appearance: auto !important;
   -webkit-appearance: checkbox !important;
@@ -1093,7 +1080,6 @@ label {
   border: 1px solid #e5e5ea !important;
 }
 
-/* === Toast === */
 #portalToast {
   position: fixed;
   bottom: 24px;
@@ -1117,7 +1103,6 @@ label {
 #portalToast.visible { opacity: 1; transform: translateX(-50%) translateY(0); }
 #portalToast.error { background: var(--danger); color: #fff; }
 
-/* === Animationen & Responsive === */
 @keyframes rise-in {
   from { opacity: 0; transform: translateY(14px) scale(.99); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -1150,8 +1135,6 @@ label {
   }
 }
 
-
-/* === Info-Button (i) & Popover für selbst festgelegte Aufgaben === */
 #appScreen .task-info-wrap {
   position: relative;
   display: inline-flex;
@@ -1248,7 +1231,6 @@ label {
   }
 }
 
-/* === Mehrere Zugewiesene (Chips) === */
 #appScreen .assignee-meta-cell {
   display: flex;
   flex-wrap: wrap;
@@ -1309,7 +1291,6 @@ label {
   color: var(--accent) !important;
 }
 
-/* === Privater Ticket-Chat === */
 #appScreen .task-chat-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1563,7 +1544,6 @@ label {
   cursor: not-allowed;
 }
 
-/* === Projekt-Badge auf Aufgabenkarten === */
 #appScreen .task-project-pill {
   display: inline-flex;
   align-items: center;
@@ -1608,7 +1588,6 @@ label {
   flex-shrink: 0;
 }
 
-/* === Schnell-Chat-Button in Mitarbeiter-Ansicht === */
 #appScreen .emp-chat-quick-btn {
   display: inline-flex;
   align-items: center;
@@ -1628,7 +1607,6 @@ label {
   border-color: var(--accent);
 }
 
-/* === Navigation Scroll auf kleinen Bildschirmen === */
 @media (max-width: 760px) {
   #appScreen .view-tabs-bar {
     max-width: 100%;
@@ -1639,7 +1617,6 @@ label {
   #appScreen .view-tabs-bar::-webkit-scrollbar { display: none; }
 }
 
-/* === Projekte-Übersicht === */
 .projects-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1821,7 +1798,6 @@ label {
   color: #6e6e73;
 }
 
-/* === Geöffnetes Projekt: Kopfzeile & Sub-Tabs === */
 .project-header-card {
   background: #fff;
   border: 1px solid #e5e5ea;
@@ -1896,7 +1872,6 @@ label {
   color: #fff;
 }
 
-/* === Projekt-Chat & Dateien (max. 50 MB) === */
 .project-chat-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 310px;
@@ -2056,7 +2031,6 @@ label {
   pointer-events: none;
 }
 
-/* Inline Datei-Karten im Chat */
 .chat-file-card {
   display: flex;
   align-items: center;
@@ -2151,7 +2125,6 @@ label {
   flex-shrink: 0;
 }
 
-/* === Projekt-Mitglieder === */
 .project-add-member-bar {
   padding: 14px 18px;
   border-bottom: 1px solid #ededf0;
@@ -2223,7 +2196,6 @@ label {
   color: #92400e;
 }
 
-/* === Projekt-Farbwähler im Modal === */
 .project-color-picker {
   display: flex;
   flex-wrap: wrap;
@@ -2244,7 +2216,6 @@ label {
   transform: scale(1.1);
 }
 
-/* === Direkte 1:1 Mitarbeiter-Chats === */
 .dm-layout {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);

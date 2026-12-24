@@ -1,4 +1,3 @@
-// Passwort ändern / vergessen / zurücksetzen und E-Mail-Bestätigung
 let linkToken = '';
 
 function showAuthInfo(msg) {
@@ -71,7 +70,6 @@ async function handlePasswordChange(e) {
   }
 }
 
-// Links aus E-Mails: #reset=<token> oder #verify=<token>
 window.addEventListener('hashchange', () => {
   if (/^#(reset|verify)=/.test(location.hash)) location.reload();
 });

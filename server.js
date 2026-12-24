@@ -1,8 +1,3 @@
-// ============================================================================
-// BECKER SOLINGEN – BACKEND API (Node.js + Express + PostgreSQL)
-// Gehärtete Version: Rollen-Schutz, XSS-Sanitizer, CORS, Rate-Limit, Header,
-//                    Gruppen-Zuweisung, Ticket-Chat & Ungelesen-Zähler
-// ============================================================================
 require('dotenv').config();
 const crypto = require('crypto');
 const fs = require('fs');
@@ -26,20 +21,20 @@ const ALLOWED_EMAIL_DOMAINS = new Set(
     .map(d => d.trim().toLowerCase())
     .filter(Boolean)
 );
-// E-Mail-Einstellungen
+
 const MAIL_FROM = process.env.MAIL_FROM || 'Becker Solingen Portal <onboarding@resend.dev>';
 const APP_URL = (process.env.APP_URL || 'https://datenbank-vuzp.onrender.com').replace(/\/+$/, '');
-// Links zum Bestätigen/Zurücksetzen erfordern einen Versand an beliebige Empfänger (eigene Domain)
+
 const MAIL_LINKS_ENABLED = Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM);
 const REQUIRE_EMAIL_VERIFICATION = process.env.REQUIRE_EMAIL_VERIFICATION === 'true';
 if (REQUIRE_EMAIL_VERIFICATION && !MAIL_LINKS_ENABLED) {
   console.error('KRITISCHER FEHLER: REQUIRE_EMAIL_VERIFICATION braucht RESEND_API_KEY und MAIL_FROM.');
   process.exit(1);
 }
-const BLOCKED_PASSWORDS = new Set(['Becker2026!']); // stand früher öffentlich im Code
+const BLOCKED_PASSWORDS = new Set(['Becker2026!']);
 const HISTORY_DAYS = 30;
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB pro Datei
-const UPLOAD_CHUNK_BYTES = 1024 * 1024;    // 1 MB Chunks in PostgreSQL
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const UPLOAD_CHUNK_BYTES = 1024 * 1024;
 const VALID_PROJEKT_COLORS = new Set(['#0071e3', '#248a52', '#9c6b2e', '#6e56cf', '#c9302c', '#0e7490', '#515154']);
 const VALID_PROJEKT_STATUS = new Set(['aktiv', 'abgeschlossen', 'archiviert']);
 
@@ -57,9 +52,8 @@ const allowedOrigins = new Set(
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1); // Echte Client-IP hinter dem Render-Reverse-Proxy
+app.set('trust proxy', 1);
 
-// Security-Header (Helmet-Äquivalent ohne zusätzliche Abhängigkeit)
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
@@ -88,7 +82,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// Eingeschränktes CORS
 app.use(cors({
   origin(origin, callback) {
     if (!origin || allowedOrigins.has(origin)) {
@@ -104,7 +97,6 @@ app.use(cors({
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// 1. Datenbankverbindung (Render benötigt SSL für interne/externe Verbindungen)
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost')
@@ -117,7 +109,6 @@ const pool = new Pool({
 
 let dummyPasswordHash = null;
 
-// Einfacher In-Memory-Rate-Limiter (ohne Zusatzpaket; für Single-Instance-Betrieb)
 function createRateLimiter({ windowMs, max, keyFn, message, skipSuccessful = false }) {
   const hits = new Map();
   const cleanup = setInterval(() => {
@@ -161,7 +152,7 @@ function createRateLimiter({ windowMs, max, keyFn, message, skipSuccessful = fal
 
 const loginIpLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  max: 100, // ein Firmennetz teilt sich oft eine IP
+  max: 100,
   skipSuccessful: true,
   keyFn: (req) => `ip:${req.ip || 'unknown'}`,
   message: 'Zu viele Anmeldeversuche. Bitte in 15 Minuten erneut versuchen.'
@@ -212,7 +203,6 @@ const uploadLimiter = createRateLimiter({
   message: 'Zu viele Datei-Uploads in kurzer Zeit. Bitte später erneut versuchen.'
 });
 
-// Hilfsfunktionen: HTML-Escaping & strikter Allowlist-Sanitizer gegen Stored XSS
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -399,7 +389,6 @@ function sanitizeRichHtml(input) {
 
 const VALID_PRIORITAETEN = new Set(['niedrig', 'mittel', 'hoch']);
 
-// Hilfsfunktion: E-Mail-Benachrichtigung über Resend senden (mit 8s-Timeout & Escaping)
 async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, beschreibung, prioritaet, faellig_am }) {
   if (!process.env.RESEND_API_KEY || !to) return;
 
@@ -452,7 +441,6 @@ async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, besc
   }
 }
 
-// Einmal-Links: nur der SHA-256-Hash des Tokens wird gespeichert
 const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
 async function createAuthToken(userId, typ, minutes) {
@@ -469,7 +457,7 @@ async function createAuthToken(userId, typ, minutes) {
 async function sendLinkEmail(userId, to, typ) {
   const isReset = typ === 'reset';
   const token = await createAuthToken(userId, typ, isReset ? 60 : 24 * 60);
-  // Token im Fragment (#), damit er nicht in Server-Logs landet
+
   const link = `${APP_URL}/#${typ}=${token}`;
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -509,7 +497,6 @@ function validNewPassword(passwort) {
   return null;
 }
 
-// Protokoll: bleibt auch nach dem Löschen einer Aufgabe erhalten
 function logVerlauf(db, aufgabeId, userId, aktion, alt = null, neu = null) {
   return db.query(
     `INSERT INTO aufgaben_verlauf (aufgabe_id, geaendert_von, aktion, alter_wert, neuer_wert)
@@ -518,7 +505,6 @@ function logVerlauf(db, aufgabeId, userId, aktion, alt = null, neu = null) {
   );
 }
 
-// Hilfsfunktion: E-Mails nicht-blockierend im Hintergrund versenden
 function dispatchTaskEmailsAsync(targetIds, payload) {
   const uniqueIds = [...new Set(targetIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
   if (uniqueIds.length === 0 || !process.env.RESEND_API_KEY) return;
@@ -541,7 +527,6 @@ function dispatchTaskEmailsAsync(targetIds, payload) {
   });
 }
 
-// Hilfsfunktion: Lesestand eines Chats für einen Mitarbeiter speichern
 async function markChatReadUpTo(gruppeId, userId, lastMessageId) {
   const uid = Number(userId);
   const maxId = Number(lastMessageId);
@@ -560,7 +545,6 @@ async function markChatReadUpTo(gruppeId, userId, lastMessageId) {
   );
 }
 
-// Hilfsfunktion: Aufgaben-Zeilen mit gruppe_id, alle_empfaenger, chat_anzahl & chat_ungelesen anreichern
 async function enrichTasksWithMeta(rows, viewerUserId) {
   if (!Array.isArray(rows) || rows.length === 0) return [];
 
@@ -686,8 +670,6 @@ async function enrichTasksWithMeta(rows, viewerUserId) {
   });
 }
 
-// Hilfsfunktion: Zugriffsprüfung & Teilnehmerliste für den privaten Ticket-Chat
-// Nur Zuweiser (erteilt_von_id) und aktuell zugewiesene Personen derselben gruppe_id
 async function getAuthorizedChatGroup(taskId, userId) {
   const taskRes = await pool.query(
     'SELECT id, gruppe_id, erteilt_von_id FROM aufgaben WHERE id = $1',
@@ -773,7 +755,6 @@ async function getAuthorizedChatGroup(taskId, userId) {
   };
 }
 
-// Hilfsfunktionen: Dateinamen bereinigen & Download-Header sicher erzeugen
 function sanitizeFilename(rawName) {
   const base = path.basename(String(rawName || 'datei').replace(/\\/g, '/'));
   const cleaned = base
@@ -799,14 +780,13 @@ function sanitizeMimeType(rawMime) {
   if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(m)) {
     return 'application/octet-stream';
   }
-  // Aktiv ausführbare Typen niemals unverändert ausliefern
+
   if (['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/javascript', 'application/javascript', 'text/xml', 'application/xml'].includes(m)) {
     return 'application/octet-stream';
   }
   return m;
 }
 
-// Hilfsfunktion: Zugriffsprüfung für Projekte (Mitglieder + Vorgesetzte)
 async function getProjectAccess(projektId, user) {
   const pid = Number(projektId);
   if (!Number.isInteger(pid) || pid <= 0) {
@@ -980,7 +960,6 @@ async function enrichProjects(rows, user) {
   });
 }
 
-// Automatisches Initialisieren der Tabellen & Migrationen beim Serverstart
 async function initDatabase() {
   dummyPasswordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
 
@@ -1013,7 +992,6 @@ async function initDatabase() {
       console.log('Datenbank-Tabellen sind bereits vorhanden.');
     }
 
-    // Sichere, wiederholbare Migration für Gruppen-Zuweisung, Ticket-Chat & Lesestand
     await pool.query(`ALTER TABLE aufgaben ADD COLUMN IF NOT EXISTS gruppe_id TEXT;`);
     await pool.query(`
       UPDATE aufgaben
@@ -1043,7 +1021,7 @@ async function initDatabase() {
         PRIMARY KEY (gruppe_id, mitarbeiter_id)
       );
     `);
-    // Konten: Token-Version, E-Mail-Bestätigung (Bestandskonten gelten als bestätigt), Einmal-Links
+
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;`);
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS email_bestaetigt BOOLEAN NOT NULL DEFAULT TRUE;`);
     await pool.query(`
@@ -1054,10 +1032,9 @@ async function initDatabase() {
         gueltig_bis TIMESTAMPTZ NOT NULL
       );
     `);
-    // Protokolleinträge dürfen beim Löschen einer Aufgabe nicht mitgelöscht werden
+
     await pool.query(`ALTER TABLE aufgaben_verlauf DROP CONSTRAINT IF EXISTS aufgaben_verlauf_aufgabe_id_fkey;`);
 
-    // Projekte, Projekt-Mitglieder, Projekt-Chat, Dateiaustausch (bis 50 MB in Chunks) & Direkt-Chats
     await pool.query(`
       CREATE TABLE IF NOT EXISTS projekte (
         id SERIAL PRIMARY KEY,
@@ -1188,11 +1165,10 @@ async function initDatabase() {
     }
   } catch (err) {
     console.error('Fehler bei der Datenbank-Initialisierung / Migration:', err.message);
-    process.exit(1); // Ohne vollständiges Schema nicht starten
+    process.exit(1);
   }
 }
 
-// Middleware: Token prüfen und Konto, Rolle und Sperrstatus frisch aus der Datenbank laden
 async function authMiddleware(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -1221,7 +1197,6 @@ async function authMiddleware(req, res, next) {
   }
 }
 
-// 2. LOGIN-ROUTE (inkl. Rate-Limit & Dummy-Hash-Vergleich gegen Timing-Unterschiede)
 app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
   const passwort = typeof req.body?.passwort === 'string' ? req.body.passwort : '';
@@ -1270,7 +1245,6 @@ app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req, res) => 
   }
 });
 
-// 3. NEUREGISTRIERUNG (Rolle IMMER "mitarbeiter", Domain-Prüfung, Rate-Limit, neutrale Fehler)
 app.post('/api/register', registerIpLimiter, async (req, res) => {
   const vorname = typeof req.body?.vorname === 'string' ? req.body.vorname.trim() : '';
   const nachname = typeof req.body?.nachname === 'string' ? req.body.nachname.trim() : '';
@@ -1306,7 +1280,6 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
     abteilungId = parsedAbt;
   }
 
-  // Bei aktivierter Bestätigung immer dieselbe Antwort (verrät nicht, ob ein Konto existiert)
   const pending = { message: 'Fast geschafft: Bitte den Link in der E-Mail anklicken, um das Konto zu aktivieren.' };
 
   try {
@@ -1342,10 +1315,8 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
   }
 });
 
-// 3b. KONTO: Konfiguration, Bestätigung, Passwort ändern / vergessen / zurücksetzen
 app.get('/api/config', (req, res) => res.json({ passwortReset: MAIL_LINKS_ENABLED }));
 
-// Bestätigung verlangt Link UND Passwort, damit niemand ein fremdes Konto vorab anlegen kann
 app.post('/api/verify', mailLinkLimiter, async (req, res) => {
   const token = typeof req.body?.token === 'string' ? req.body.token : '';
   const passwort = typeof req.body?.passwort === 'string' ? req.body.passwort : '';
@@ -1374,7 +1345,7 @@ app.post('/api/passwort-vergessen', mailLinkLimiter, (req, res) => {
   if (!MAIL_LINKS_ENABLED) return res.status(404).json({ error: 'Nicht verfügbar' });
   const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
   res.json({ message: 'Falls ein Konto zu dieser Adresse besteht, wurde ein Link gesendet.' });
-  // Erst nach der Antwort arbeiten: keine Zeitunterschiede zwischen bekannten/unbekannten Adressen
+
   pool.query('SELECT id, email FROM mitarbeiter WHERE LOWER(email) = LOWER($1) AND aktiv = TRUE', [email])
     .then(r => r.rows[0] && sendLinkEmail(r.rows[0].id, r.rows[0].email, 'reset'))
     .catch(err => console.error('Passwort-Reset-Fehler:', err.message));
@@ -1412,7 +1383,7 @@ app.post('/api/passwort', authMiddleware, passwordLimiter, async (req, res) => {
   if (fehler) return res.status(400).json({ error: fehler });
   try {
     const found = await pool.query('SELECT passwort_hash FROM mitarbeiter WHERE id = $1', [req.user.id]);
-    // 400 statt 401, damit die Sitzung bei einem Tippfehler bestehen bleibt
+
     if (!(await bcrypt.compare(alt, found.rows[0].passwort_hash))) {
       return res.status(400).json({ error: 'Das aktuelle Passwort ist falsch' });
     }
@@ -1429,7 +1400,6 @@ app.post('/api/passwort', authMiddleware, passwordLimiter, async (req, res) => {
   }
 });
 
-// 4. ALLE AKTIVEN MITARBEITER (nur für Vorgesetzte) & ABTEILUNGEN
 app.get('/api/mitarbeiter', authMiddleware, async (req, res) => {
   if (req.user.rolle !== 'vorgesetzter') {
     return res.status(403).json({ error: 'Nur Vorgesetzte dürfen die Mitarbeiterliste abrufen' });
@@ -1460,7 +1430,6 @@ app.get('/api/abteilungen', async (req, res) => {
   }
 });
 
-// 5. AUFGABEN LADEN (Inkl. 24h-Ausblendung, Sanitization, alle_empfaenger & chat_ungelesen)
 app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   try {
     let query = 'SELECT * FROM v_aufgaben_uebersicht';
@@ -1495,7 +1464,6 @@ app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   }
 });
 
-// 6. NEUE AUFGABE ERSTELLEN (1 oder mehrere Mitarbeiter mit gemeinsamer gruppe_id)
 app.post('/api/aufgaben', authMiddleware, async (req, res) => {
   const titel = typeof req.body?.titel === 'string' ? req.body.titel.trim() : '';
   const beschreibung = sanitizeRichHtml(req.body?.beschreibung);
@@ -1592,7 +1560,6 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
   }
 });
 
-// 7. STATUS ÄNDERN (Trigger setzt erledigt_am)
 app.patch('/api/aufgaben/:id/status', authMiddleware, async (req, res) => {
   const status = typeof req.body?.status === 'string' ? req.body.status : '';
   const aufgabeId = Number(req.params.id);
@@ -1628,7 +1595,6 @@ app.patch('/api/aufgaben/:id/status', authMiddleware, async (req, res) => {
   }
 });
 
-// 7b. AUFGABE NACHTRÄGLICH NEU ZUWEISEN / AN MEHRERE WEITERGEBEN (nur Vorgesetzte)
 app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
   if (req.user.rolle !== 'vorgesetzter') {
     return res.status(403).json({ error: 'Nur Vorgesetzte dürfen Aufgaben neu zuweisen' });
@@ -1756,7 +1722,6 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
   }
 });
 
-// 8. AUFGABE LÖSCHEN (Mitarbeiter dürfen Fremdaufträge vom Vorgesetzten nicht löschen)
 app.delete('/api/aufgaben/:id', authMiddleware, async (req, res) => {
   const aufgabeId = Number(req.params.id);
   if (!Number.isInteger(aufgabeId) || aufgabeId <= 0) {
@@ -1806,7 +1771,6 @@ app.delete('/api/aufgaben/:id', authMiddleware, async (req, res) => {
   }
 });
 
-// 9. PRIVATER TICKET-CHAT (nur Zuweiser + alle aktuell zugewiesenen Personen)
 app.get('/api/aufgaben/:id/nachrichten', authMiddleware, async (req, res) => {
   const aufgabeId = Number(req.params.id);
   if (!Number.isInteger(aufgabeId) || aufgabeId <= 0) {
@@ -1900,7 +1864,6 @@ app.post('/api/aufgaben/:id/nachrichten', authMiddleware, chatSendLimiter, async
   }
 });
 
-// 10. KONTAKTE (minimaler Mitarbeiter-Verzeichnis-Endpunkt für Direkt-Chats & Projekte)
 app.get('/api/kontakte', authMiddleware, async (req, res) => {
   try {
     const result = await pool.query(
@@ -1923,7 +1886,6 @@ app.get('/api/kontakte', authMiddleware, async (req, res) => {
   }
 });
 
-// 10b. UNGELESENE CHAT-NACHRICHTEN (Projekte + Direkt-Chats)
 app.get('/api/chat/ungelesen', authMiddleware, async (req, res) => {
   try {
     const isBoss = req.user.rolle === 'vorgesetzter';
@@ -1985,7 +1947,6 @@ app.get('/api/chat/ungelesen', authMiddleware, async (req, res) => {
   }
 });
 
-// 11. PROJEKTE (CRUD, Mitglieder & Projekt-Aufgaben)
 app.get('/api/projekte', authMiddleware, async (req, res) => {
   try {
     const isBoss = req.user.rolle === 'vorgesetzter';
@@ -2245,7 +2206,6 @@ app.get('/api/projekte/:id/aufgaben', authMiddleware, async (req, res) => {
   }
 });
 
-// 12. PROJEKT-CHAT & DATEIAUSTAUSCH (BIS MAX. 50 MB)
 app.get('/api/projekte/:id/nachrichten', authMiddleware, async (req, res) => {
   try {
     const access = await getProjectAccess(req.params.id, req.user);
@@ -2407,7 +2367,6 @@ app.get('/api/projekte/:id/dateien', authMiddleware, async (req, res) => {
   }
 });
 
-// Streaming Multipart-Upload bis max. 50 MB direkt in PostgreSQL-Chunks (1 MB pro Chunk)
 app.post('/api/projekte/:id/dateien', authMiddleware, uploadLimiter, async (req, res) => {
   let access;
   try {
@@ -2543,7 +2502,6 @@ app.post('/api/projekte/:id/dateien', authMiddleware, uploadLimiter, async (req,
     const safeName = sanitizeFilename(info?.filename || 'datei');
     const safeMime = sanitizeMimeType(info?.mimeType || 'application/octet-stream');
 
-    // Placeholder-Datensatz in derselben Transaktion anlegen; wird bei Fehler/Abbruch zurückgerollt
     const createPromise = client.query(
       `INSERT INTO projekt_dateien (projekt_id, hochgeladen_von, dateiname, mime_type, groesse_bytes)
        VALUES ($1, $2, $3, $4, 0)
@@ -2788,7 +2746,6 @@ app.delete('/api/projekte/:id/dateien/:dateiId', authMiddleware, async (req, res
   }
 });
 
-// 13. DIREKTE 1:1 MITARBEITER-CHATS
 app.get('/api/direkt-chats', authMiddleware, async (req, res) => {
   try {
     const selfId = Number(req.user.id);
@@ -2998,7 +2955,6 @@ app.post('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, chatSendLim
   }
 });
 
-// Streaming Multipart-Upload bis max. 50 MB für 1:1 Direktnachrichten (1 MB Chunks in PostgreSQL)
 app.post('/api/direkt-chats/:partnerId/dateien', authMiddleware, uploadLimiter, async (req, res) => {
   const partnerId = Number(req.params.partnerId);
   const selfId = Number(req.user.id);

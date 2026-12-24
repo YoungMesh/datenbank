@@ -9,16 +9,14 @@
   <link rel="apple-touch-icon" href="/icon.jpg?v=1">
   <link rel="stylesheet" href="custom.css" />
   <link rel="stylesheet" href="calendar.css" />
-  <!-- Nach den eigenen Styles, wie zuvor beim CDN. Neu bauen: npm run build:css -->
+
   <link rel="stylesheet" href="tailwind.css" />
 </head>
 <body class="min-h-screen antialiased">
 
-  <!-- ================= LOGIN / REGISTRIERUNG ================= -->
   <div id="authScreen" class="min-h-screen flex items-center justify-center p-4 sm:p-8">
     <div class="w-full max-w-4xl grid md:grid-cols-5 bg-white border border-sandBorder rounded-2xl shadow-xl overflow-hidden">
 
-      <!-- Linke Marken-Spalte -->
       <div class="md:col-span-2 bg-ink text-cream p-7 sm:p-8 flex flex-col justify-between">
         <div>
           <span class="inline-block text-[11px] font-semibold tracking-widest uppercase px-3 py-1 rounded-full bg-bronze/25 text-[#E4B87E] border border-bronze/40">
@@ -39,7 +37,6 @@
         </div>
       </div>
 
-      <!-- Rechte Formular-Spalte -->
       <div class="md:col-span-3 p-7 sm:p-10 bg-cream flex flex-col justify-center">
         <div class="flex gap-2 p-1 bg-sand rounded-xl border border-sandBorder w-fit mb-6">
           <button id="tabLoginBtn" type="button" data-onclick="switchAuthTab('login')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm">
@@ -54,7 +51,6 @@
 
         <div id="authInfo" role="status" class="hidden mb-4 p-3 rounded-xl bg-sand border border-sandBorder text-ink text-sm"></div>
 
-        <!-- Login Form -->
         <form id="loginForm" data-onsubmit="handleLogin(event)" class="space-y-4">
           <div>
             <label class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Geschäftliche E-Mail</label>
@@ -97,7 +93,6 @@
           <button type="button" data-onclick="switchAuthTab('login')" class="text-xs text-muted underline hover:text-ink">Zurück zur Anmeldung</button>
         </form>
 
-        <!-- Register Form (Rolle immer serverseitig als Mitarbeiter vergeben) -->
         <form id="registerForm" data-onsubmit="handleRegister(event)" class="hidden space-y-3.5">
           <div class="grid grid-cols-2 gap-3">
             <div>
@@ -136,9 +131,8 @@
     </div>
   </div>
 
-  <!-- ================= HAUPTANWENDUNG ================= -->
   <div id="appScreen" class="hidden min-h-screen flex flex-col">
-    <!-- Top Header -->
+
     <header class="sticky top-0 z-30 bg-cream/90 backdrop-blur-md border-b border-sandBorder">
       <div class="header-inner max-w-6xl mx-auto px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4">
         <div class="header-brand">
@@ -156,7 +150,7 @@
           </div>
           <span class="header-user-divider" aria-hidden="true"></span>
           <button type="button" id="soundToggleBtn" data-onclick="toggleNotificationSound()" class="header-action-btn" title="Benachrichtigungs-Sound umschalten" aria-pressed="true">
-            🔔 Ton an
+            Ton an
           </button>
           <button type="button" data-onclick="openPasswordDialog()" class="header-action-btn px-3.5 py-2 rounded-xl border border-sandBorder bg-sand text-xs font-semibold">
             Passwort
@@ -169,7 +163,7 @@
     </header>
 
     <main class="max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 flex-1">
-      <!-- Zentrale Reiter-Navigation (Kalender für alle; Mitarbeiter nur für Vorgesetzte) -->
+
       <div id="portalViewNav" class="portal-view-nav mb-6">
         <div class="view-tabs-bar" role="tablist" aria-label="Portalansicht">
           <button type="button" id="tabViewMine" role="tab" aria-selected="true" data-onclick="setActiveView('mine')" class="portal-tab-btn active">
@@ -217,10 +211,8 @@
         </div>
       </div>
 
-      <!-- ================= PROJEKT-KOPFLEISTE (beim geöffneten Projekt) ================= -->
       <section id="activeProjectHeader" class="hidden project-header-card mb-6" aria-label="Aktives Projekt"></section>
 
-      <!-- ================= PROJEKTE-ÜBERSICHT ================= -->
       <section id="projectsListView" class="hidden" aria-label="Projekte">
         <div class="projects-toolbar">
           <div class="projects-toolbar-left">
@@ -249,9 +241,8 @@
         <div id="projectsGrid" class="projects-grid"></div>
       </section>
 
-      <!-- ================= ANSICHT: AUFGABENLISTE ================= -->
       <div id="tasksWorkspace">
-        <!-- KPI-Leiste -->
+
         <div id="kpiGrid" class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <div class="bg-white border border-sandBorder rounded-2xl p-4 sm:p-5">
             <div class="text-xs font-semibold uppercase tracking-wider text-subtle">Gesamt</div>
@@ -272,7 +263,7 @@
         </div>
 
         <div id="tasksLayout" class="grid lg:grid-cols-3 gap-8 items-start">
-          <!-- Neue Aufgabe Formular -->
+
           <div id="createTaskCard" class="bg-sand/70 border border-sandBorder rounded-2xl p-6">
             <h2 class="font-serif text-xl font-medium mb-1">Neue Aufgabe</h2>
             <p id="taskFormHint" class="text-xs text-muted mb-5">Eigene Aufgabe festlegen</p>
@@ -300,7 +291,6 @@
                 </div>
               </div>
 
-              <!-- Nur für Vorgesetzte sichtbar -->
               <div id="assigneeWrapper" class="hidden">
                 <div class="flex items-center justify-between gap-2 mb-1.5">
                   <label class="text-xs font-semibold text-muted">
@@ -378,7 +368,6 @@
             </form>
           </div>
 
-          <!-- Aufgabenliste -->
           <div class="lg:col-span-2 space-y-4">
             <div id="taskFilterBar">
               <div class="task-filter-group">
@@ -394,7 +383,6 @@
               </button>
             </div>
 
-            <!-- Mitarbeiter-Filterleiste (nur im Reiter "Mitarbeiter" sichtbar) -->
             <div id="employeeFilterBar" class="hidden">
               <div class="employee-filter-head">
                 <span class="employee-filter-label">Mitarbeiter filtern</span>
@@ -455,10 +443,9 @@
         </div>
       </div>
 
-      <!-- ================= ANSICHT: KALENDER ================= -->
       <section id="calendarWorkspace" class="hidden" aria-label="Aufgabenkalender">
         <div class="cal-card">
-          <!-- Obere Kalender-Toolbar -->
+
           <div id="calToolbar" class="cal-toolbar">
             <div class="cal-toolbar-left">
               <button type="button" id="calAddBtn" data-onclick="openCalCreateModal()" class="cal-primary-btn">
@@ -497,7 +484,6 @@
             </div>
           </div>
 
-          <!-- Zweite Zeile: Filter + (für Vorgesetzte) Mitarbeiter-Kalender-Umschalter -->
           <div class="cal-subbar">
             <div id="calScopeBar" class="cal-scope-bar hidden">
               <div class="cal-mode-switch" role="group" aria-label="Kalender-Bereich">
@@ -550,7 +536,6 @@
 
           <div id="calScopeBanner" class="cal-scope-banner hidden"></div>
 
-          <!-- Legende -->
           <div class="cal-legend">
             <span class="cal-legend-item"><span class="cal-legend-swatch swatch-boss"></span>Vom Vorgesetzten</span>
             <span class="cal-legend-item"><span class="cal-legend-swatch swatch-self"></span>Selbst festgelegt</span>
@@ -559,14 +544,12 @@
             <span class="cal-legend-item"><span class="cal-legend-arrow">▸</span>Läuft über Wochenende weiter</span>
           </div>
 
-          <!-- Scrollbarer Kalender-Container -->
           <div class="cal-scroll-wrap">
             <div id="calGridContainer" class="cal-grid-inner"></div>
           </div>
         </div>
       </section>
 
-      <!-- ================= PROJEKT: CHAT & DATEIEN (MAX. 50 MB) ================= -->
       <section id="projectChatView" class="hidden" aria-label="Projekt-Chat und Dateien">
         <div class="project-chat-layout">
           <div id="projectChatDropzone" class="project-chat-card">
@@ -642,7 +625,6 @@
         </div>
       </section>
 
-      <!-- ================= PROJEKT: MITGLIEDER ================= -->
       <section id="projectMembersView" class="hidden" aria-label="Projektmitglieder">
         <div class="project-members-card">
           <div class="project-members-head">
@@ -665,7 +647,6 @@
         </div>
       </section>
 
-      <!-- ================= ANSICHT: DIREKTE MITARBEITER-CHATS ================= -->
       <section id="messagesWorkspace" class="hidden" aria-label="Direktnachrichten">
         <div id="dmLayout" class="dm-layout">
           <aside class="dm-sidebar" aria-label="Mitarbeiter und Chats">
@@ -764,7 +745,6 @@
     </footer>
   </div>
 
-  <!-- Kalender: Aufgaben-Detail-Modal -->
   <div id="calDetailModal" class="cal-modal-backdrop hidden" data-onclick="closeCalDetailModal()">
     <div class="cal-modal" data-onclick="event.stopPropagation()">
       <div class="cal-modal-head">
@@ -775,7 +755,6 @@
     </div>
   </div>
 
-  <!-- Kalender: Neue-Aufgabe-Modal -->
   <div id="calCreateModal" class="cal-modal-backdrop hidden" data-onclick="closeCalCreateModal()">
     <div class="cal-modal cal-modal-wide" data-onclick="event.stopPropagation()">
       <div class="cal-modal-head">
@@ -842,7 +821,6 @@
     </div>
   </div>
 
-  <!-- Projekt erstellen / bearbeiten Modal -->
   <div id="projectModal" class="cal-modal-backdrop hidden" data-onclick="closeProjectModal()">
     <div class="cal-modal" data-onclick="event.stopPropagation()">
       <div class="cal-modal-head">
@@ -910,7 +888,6 @@
     </form>
   </dialog>
 
-  <!-- Toast-Meldung -->
   <div id="portalToast" role="status" aria-live="polite"></div>
 
   <script src="events.js"></script>

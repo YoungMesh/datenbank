@@ -1,11 +1,8 @@
-// ============================================================================
-// BECKER SOLINGEN – KALENDER-MODUL (Woche / 2 Wochen / Monat + Team-Kalender)
-// ============================================================================
-let calMode = 'week';            // 'week' | 'twoweeks' | 'month'
+let calMode = 'week';
 let calAnchorDate = new Date();
-let calScope = 'mine';           // 'mine' | 'employees' (nur Vorgesetzte)
+let calScope = 'mine';
 let calSelectedDept = 'alle';
-let calSelectedEmpId = 'alle';   // 'alle' | Number
+let calSelectedEmpId = 'alle';
 let calEmpDropdownOpen = false;
 let calEmpSearch = '';
 let calStatusFilter = 'alle';
@@ -46,7 +43,6 @@ function isCalendarBlockingRefresh() {
     !document.getElementById('calCreateModal')?.classList.contains('hidden');
 }
 
-// === Datumshilfen (lokale Kalendertage ohne UTC-Verschiebung) ===
 function toDateKey(date) {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -120,7 +116,6 @@ function buildCalendarWeeks() {
   return weeks;
 }
 
-// === Aufgaben-Scope & Filter ===
 function getCalendarScopedTasks() {
   if (!currentUser) return [];
   const inProject = typeof isInsideProjectWorkspace === 'function' && isInsideProjectWorkspace();
@@ -160,7 +155,6 @@ function getCalendarScopedTasks() {
   });
 }
 
-// === Steuerung ===
 function setCalendarMode(mode) {
   calMode = ['week', 'twoweeks', 'month'].includes(mode) ? mode : 'week';
   document.getElementById('calModeWeek')?.classList.toggle('active', calMode === 'week');
@@ -213,7 +207,6 @@ function onCalSearchInput(val) {
   renderCalendar();
 }
 
-// === Mitarbeiter-Dropdown im Kalender (für Vorgesetzte) ===
 function renderCalEmpControls() {
   const isBoss = currentUser && currentUser.rolle === 'vorgesetzter';
   const scopeBar = document.getElementById('calScopeBar');
@@ -366,7 +359,6 @@ function selectCalEmployee(empId) {
   renderCalendar();
 }
 
-// === Aufgaben ohne Datum ===
 function toggleCalNoDatePopover(event) {
   if (event) event.stopPropagation();
   calNoDateOpen = !calNoDateOpen;
@@ -397,7 +389,6 @@ function renderCalNoDateList(noDateTasks) {
   `).join('');
 }
 
-// === Haupt-Renderer (mit Lane-Packing für überlappende Frist-Linien) ===
 function packWeekSegments(weekTasks, weekStartKey, weekEndKey) {
   const segments = [];
   for (const task of weekTasks) {
@@ -523,7 +514,6 @@ function renderCalendar() {
       </div>
     `;
 
-        
     const lanesHtml = lanes.length === 0
       ? ''
       : lanes.map(lane => `
@@ -589,7 +579,6 @@ function renderCalendar() {
   container.innerHTML = headerHtml + weeksHtml;
 }
 
-// === Detail-Modal ===
 function openCalDetailModal(taskId) {
   closeCalNoDatePopover();
   const numericId = Number(taskId);
@@ -701,7 +690,6 @@ async function handleCalReassign(taskId) {
   }
 }
 
-// === Neu-Anlegen-Modal im Kalender ===
 function openCalCreateModal(prefillDateKey = null) {
   if (!currentUser) return;
   closeCalNoDatePopover();

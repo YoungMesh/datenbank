@@ -1,6 +1,3 @@
-// ============================================================================
-// BECKER SOLINGEN – DIREKTE 1:1 MITARBEITER-CHATS & UNGELESEN-SYNC
-// ============================================================================
 let dmConversations = [];
 let dmSearchQuery = '';
 let activeDmPartnerId = null;
@@ -108,7 +105,6 @@ async function refreshCommUnreadCounts({ allowSound = true } = {}) {
       msgBadge.classList.toggle('has-open', dmTotal > 0);
     }
 
-    // Projekt-Karten synchron halten
     if (Array.isArray(projects)) {
       projects.forEach(p => {
         p.chat_ungelesen = nextProj.get(Number(p.id)) || 0;
@@ -146,7 +142,6 @@ async function loadDirectConversations({ silent = false, force = false } = {}) {
     const list = await apiFetch('/api/direkt-chats');
     dmConversations = Array.isArray(list) ? list : [];
 
-    // Bei Hintergrund-Polls direkt Sound abspielen, wenn in einem anderen 1:1-Chat neue Nachrichten eingehen
     const nextDmUnread = new Map();
     let hasNewOtherDm = false;
     dmConversations.forEach(c => {
@@ -389,7 +384,6 @@ function renderDirectMessagesList({ scrollToBottom = false } = {}) {
   }
 }
 
-// === Dateiuploads im 1:1-Chat (bis 50 MB) ===
 function triggerDmFilePicker() {
   if (dmIsUploading) {
     showToast('Bitte warten, bis der aktuelle Upload abgeschlossen ist.');

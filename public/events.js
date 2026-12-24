@@ -1,5 +1,3 @@
-// Ersetzt Inline-Handler, damit die CSP kein 'unsafe-inline' für Skripte braucht.
-// Versteht nur data-on<ereignis>="funktion(arg, ...)" – kein eval.
 (() => {
   const EVENTS = ['click', 'change', 'input', 'keydown', 'submit'];
   const SELECTOR = EVENTS.map(e => `[data-on${e}]`).join(',');

@@ -1,4 +1,3 @@
-// Build-Konfiguration für public/tailwind.css (npm run build:css)
 module.exports = {
   content: ['./public/*.{html,js}'],
 

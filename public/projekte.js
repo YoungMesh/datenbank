@@ -1,7 +1,4 @@
-// ============================================================================
-// BECKER SOLINGEN – PROJEKTE-MODUL (Arbeitsbereiche, Projekt-Chat & Dateien bis 50 MB)
-// ============================================================================
-const MAX_PROJECT_FILE_BYTES = 50 * 1024 * 1024; // 50 MB
+const MAX_PROJECT_FILE_BYTES = 50 * 1024 * 1024;
 const PROJECT_COLORS = [
   '#0071e3', '#248a52', '#9c6b2e', '#6e56cf', '#c9302c', '#0e7490', '#515154'
 ];
@@ -13,13 +10,13 @@ const PROJECT_STATUS_LABELS = {
 
 let projects = [];
 let activeProjectId = null;
-let activeProjectSubTab = 'tasks'; // 'tasks' | 'calendar' | 'chat' | 'members'
+let activeProjectSubTab = 'tasks';
 let projectTasks = [];
 let projectSearchQuery = '';
 let projectStatusFilter = 'aktiv';
 
 let projectContacts = [];
-let projectModalMode = 'create'; // 'create' | 'edit'
+let projectModalMode = 'create';
 let projectModalColor = '#0071e3';
 let projectModalSelectedMemberIds = new Set();
 let projectModalMemberSearch = '';
@@ -444,7 +441,6 @@ async function loadProjectTasks({ silent = false, force = false } = {}) {
   }
 }
 
-// === Projekt erstellen / bearbeiten Modal ===
 function renderProjectColorPicker() {
   const wrap = document.getElementById('projectColorPicker');
   if (!wrap) return;
@@ -613,7 +609,6 @@ async function deleteProject(projektId) {
   }
 }
 
-// === Projekt-Mitglieder ===
 function renderProjectMembersView() {
   const proj = getActiveProject();
   const listEl = document.getElementById('projectMembersList');
@@ -726,7 +721,6 @@ async function removeProjectMember(mitarbeiterId) {
   }
 }
 
-// === Projekt-Chat & Dateiaustausch (bis 50 MB) ===
 function triggerProjectFilePicker() {
   if (projectIsUploading) {
     showToast('Bitte warten, bis der aktuelle Upload abgeschlossen ist.');

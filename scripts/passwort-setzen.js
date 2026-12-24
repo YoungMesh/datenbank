@@ -1,6 +1,3 @@
-// Setzt das Passwort eines Kontos neu und meldet alle Sitzungen ab.
-// Aufruf:  DATABASE_URL=... NEUES_PASSWORT=... node scripts/passwort-setzen.js name@firma.de
-// Vorher muss der neue Server einmal gestartet worden sein (Migration).
 require('dotenv').config();
 const bcrypt = require('bcrypt');
 const { Pool } = require('pg');
