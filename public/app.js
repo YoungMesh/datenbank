@@ -1096,8 +1096,88 @@ function setActiveView(view) {
       })
       .catch(() => {});
   }
+  if (isBoss && activeView === 'employees') {
+    loadPendingUsers();
+  } else {
+    document.getElementById('pendingUsersCard')?.classList.add('hidden');
+  }
   if (activeView !== prevView && (activeView === 'mine' || activeView === 'employees' || activeView === 'calendar')) {
     loadTasks({ force: true });
+  }
+}
+
+let pendingUsers = [];
+
+async function loadPendingUsers() {
+  if (!currentUser || currentUser.rolle !== 'vorgesetzter') return;
+  try {
+    const list = await apiFetch('/api/mitarbeiter/ausstehend');
+    pendingUsers = Array.isArray(list) ? list : [];
+    renderPendingUsersCard();
+  } catch (_) {}
+}
+
+function renderPendingUsersCard() {
+  const card = document.getElementById('pendingUsersCard');
+  if (!card) return;
+  if (!currentUser || currentUser.rolle !== 'vorgesetzter' || activeView !== 'employees' || pendingUsers.length === 0) {
+    card.innerHTML = '';
+    card.classList.add('hidden');
+    return;
+  }
+  card.classList.remove('hidden');
+  card.innerHTML = `
+    <div class="pending-users-head">
+      <div>
+        <div class="pending-users-title">Offene Konto-Freigaben (${pendingUsers.length})</div>
+        <div class="pending-users-sub">Neue Registrierungen sehen erst nach Ihrer Freigabe Kollegen, Aufgaben und Chats.</div>
+      </div>
+    </div>
+    <div class="pending-users-list">
+      ${pendingUsers.map(u => `
+        <div class="pending-user-row">
+          <div class="pending-user-info">
+            <div class="pending-user-name">${escapeHtml(u.vorname)} ${escapeHtml(u.nachname)}</div>
+            <div class="pending-user-meta">${escapeHtml(u.email)}${u.abteilung ? ' · ' + escapeHtml(u.abteilung) : ''}</div>
+          </div>
+          <div class="pending-user-actions">
+            <button type="button" class="pending-approve-btn" data-onclick="approvePendingUser(${Number(u.id)})">Freigeben</button>
+            <button type="button" class="pending-reject-btn" data-onclick="rejectPendingUser(${Number(u.id)})">Ablehnen</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+async function approvePendingUser(userId) {
+  const uid = Number(userId);
+  if (!Number.isInteger(uid) || uid <= 0) return;
+  try {
+    await apiFetch(`/api/mitarbeiter/${uid}/freigeben`, { method: 'POST' });
+    pendingUsers = pendingUsers.filter(u => Number(u.id) !== uid);
+    renderPendingUsersCard();
+    await refreshMitarbeiter();
+    renderCreateChips();
+    syncCreateDeptUI();
+    renderTasks();
+    showToast('Konto freigegeben.');
+  } catch (err) {
+    showToast(err.message || 'Freigabe fehlgeschlagen.', true);
+  }
+}
+
+async function rejectPendingUser(userId) {
+  const uid = Number(userId);
+  if (!Number.isInteger(uid) || uid <= 0) return;
+  if (!confirm('Dieses ausstehende Konto wirklich ablehnen und löschen?')) return;
+  try {
+    await apiFetch(`/api/mitarbeiter/${uid}/ablehnen`, { method: 'DELETE' });
+    pendingUsers = pendingUsers.filter(u => Number(u.id) !== uid);
+    renderPendingUsersCard();
+    showToast('Registrierung abgelehnt.');
+  } catch (err) {
+    showToast(err.message || 'Ablehnen fehlgeschlagen.', true);
   }
 }
 

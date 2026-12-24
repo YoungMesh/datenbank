@@ -547,6 +547,106 @@ label {
   text-decoration: none;
 }
 
+.pending-users-card {
+  background: #fff;
+  border: 1px solid rgba(0, 113, 227, .22);
+  border-radius: 16px;
+  padding: 14px 16px;
+  box-shadow: 0 4px 16px rgba(0, 113, 227, .06);
+}
+
+.pending-users-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pending-users-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.pending-users-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.pending-users-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pending-user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #f5f7fb;
+  border: 1px solid #e3eaf4;
+}
+
+.pending-user-info {
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.pending-user-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pending-user-meta {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pending-user-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+#appScreen button.pending-approve-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#appScreen button.pending-approve-btn:hover {
+  background: var(--accent-hover);
+}
+
+#appScreen button.pending-reject-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e5e5ea;
+  background: #fff;
+  color: #b42318;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#appScreen button.pending-reject-btn:hover {
+  background: #fef2f2;
+  border-color: #f5c2c0;
+}
+
 #appScreen #taskList { gap: 12px !important; }
 
 #appScreen #taskList > div {

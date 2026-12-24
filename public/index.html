@@ -117,7 +117,7 @@
             <input id="regPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="Mindestens 8 Zeichen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
           </div>
           <p class="text-[11px] text-subtle leading-snug">
-            Neue Konten starten automatisch als Mitarbeiter/in. Vorgesetzten-Rechte werden intern vergeben.
+            Neue Konten starten als Mitarbeiter/in und müssen vor der ersten Anmeldung von einem Vorgesetzten freigegeben werden.
           </p>
           <button type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition">
             Konto anlegen &amp; starten →
@@ -382,6 +382,8 @@
                 ↻ Aktualisieren
               </button>
             </div>
+
+            <div id="pendingUsersCard" class="hidden pending-users-card"></div>
 
             <div id="employeeFilterBar" class="hidden">
               <div class="employee-filter-head">

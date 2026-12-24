@@ -1024,6 +1024,7 @@ async function initDatabase() {
 
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;`);
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS email_bestaetigt BOOLEAN NOT NULL DEFAULT TRUE;`);
+    await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS freigegeben BOOLEAN NOT NULL DEFAULT TRUE;`);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS auth_tokens (
         token_hash TEXT PRIMARY KEY,
@@ -1182,11 +1183,11 @@ async function authMiddleware(req, res, next) {
   }
   try {
     const result = await pool.query(
-      'SELECT id, vorname, nachname, rolle, aktiv, token_version FROM mitarbeiter WHERE id = $1',
+      'SELECT id, vorname, nachname, rolle, aktiv, freigegeben, token_version FROM mitarbeiter WHERE id = $1',
       [payload.id]
     );
     const user = result.rows[0];
-    if (!user || !user.aktiv || user.token_version !== payload.tv) {
+    if (!user || !user.aktiv || !user.freigegeben || user.token_version !== payload.tv) {
       return res.status(401).json({ error: 'Sitzung abgelaufen oder ungültig' });
     }
     req.user = { id: user.id, rolle: user.rolle, name: `${user.vorname} ${user.nachname}` };
@@ -1207,7 +1208,7 @@ app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req, res) => 
   try {
     const result = await pool.query(
       `SELECT m.id, m.personalnummer, m.vorname, m.nachname, m.email,
-              m.passwort_hash, m.rolle, m.token_version, m.email_bestaetigt, a.name AS abteilung
+              m.passwort_hash, m.rolle, m.token_version, m.email_bestaetigt, m.freigegeben, a.name AS abteilung
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON m.abteilung_id = a.id
        WHERE LOWER(m.email) = LOWER($1) AND m.aktiv = TRUE`,
@@ -1231,6 +1232,9 @@ app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req, res) => 
       sendLinkEmailAsync(user.id, user.email, 'verify');
       return res.status(403).json({ error: 'Bitte zuerst die E-Mail-Adresse bestätigen. Wir haben einen neuen Link gesendet.' });
     }
+    if (!user.freigegeben) {
+      return res.status(403).json({ error: 'Ihr Konto wartet noch auf die Freigabe durch einen Vorgesetzten.' });
+    }
 
     await pool.query('UPDATE mitarbeiter SET letzter_login = NOW() WHERE id = $1', [user.id]);
 
@@ -1238,6 +1242,7 @@ app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req, res) => 
     delete user.passwort_hash;
     delete user.token_version;
     delete user.email_bestaetigt;
+    delete user.freigegeben;
     res.json({ token, user });
   } catch (err) {
     console.error(err);
@@ -1280,7 +1285,11 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
     abteilungId = parsedAbt;
   }
 
-  const pending = { message: 'Fast geschafft: Bitte den Link in der E-Mail anklicken, um das Konto zu aktivieren.' };
+  const pending = {
+    message: REQUIRE_EMAIL_VERIFICATION
+      ? 'Registrierung eingegangen: Bitte zuerst den Link in der E-Mail bestätigen. Danach muss ein Vorgesetzter Ihr Konto freigeben.'
+      : 'Registrierung eingegangen! Ihr Konto wird vor der ersten Anmeldung von einem Vorgesetzten freigegeben.'
+  };
 
   try {
     const hash = await bcrypt.hash(passwort, 12);
@@ -1288,8 +1297,8 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
     const sicherRolle = 'mitarbeiter';
 
     const insert = await pool.query(
-      `INSERT INTO mitarbeiter (personalnummer, vorname, nachname, email, passwort_hash, rolle, abteilung_id, email_bestaetigt)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      `INSERT INTO mitarbeiter (personalnummer, vorname, nachname, email, passwort_hash, rolle, abteilung_id, email_bestaetigt, freigegeben)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE)
        RETURNING id, personalnummer, vorname, nachname, email, rolle`,
       [pnr, vorname, nachname, email, hash, sicherRolle, abteilungId, !REQUIRE_EMAIL_VERIFICATION]
     );
@@ -1297,15 +1306,11 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
     const user = insert.rows[0];
     if (REQUIRE_EMAIL_VERIFICATION) {
       sendLinkEmailAsync(user.id, user.email, 'verify');
-      return res.status(202).json(pending);
     }
-    res.status(201).json({ token: signToken(user), user });
+    return res.status(202).json(pending);
   } catch (err) {
     if (err.code === '23505') {
-      if (REQUIRE_EMAIL_VERIFICATION) return res.status(202).json(pending);
-      return res.status(400).json({
-        error: 'Registrierung mit diesen Angaben nicht möglich. Falls bereits ein Konto besteht, melden Sie sich bitte an.'
-      });
+      return res.status(202).json(pending);
     }
     if (err.code === '23503') {
       return res.status(400).json({ error: 'Ungültige Abteilung' });
@@ -1410,13 +1415,91 @@ app.get('/api/mitarbeiter', authMiddleware, async (req, res) => {
       `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle, a.name AS abteilung
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON m.abteilung_id = a.id
-       WHERE m.aktiv = TRUE
+       WHERE m.aktiv = TRUE AND m.freigegeben = TRUE
        ORDER BY m.nachname ASC`
     );
     res.json(result.rows);
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Mitarbeiter konnten nicht geladen werden' });
+  }
+});
+
+app.get('/api/mitarbeiter/ausstehend', authMiddleware, async (req, res) => {
+  if (req.user.rolle !== 'vorgesetzter') {
+    return res.status(403).json({ error: 'Nur Vorgesetzte dürfen offene Freigaben abrufen' });
+  }
+  try {
+    const result = await pool.query(
+      `SELECT m.id, m.vorname, m.nachname, m.email, m.erstellt_am, m.email_bestaetigt, a.name AS abteilung
+       FROM mitarbeiter m
+       LEFT JOIN abteilungen a ON m.abteilung_id = a.id
+       WHERE m.aktiv = TRUE AND m.freigegeben = FALSE
+       ORDER BY m.erstellt_am ASC, m.id ASC`
+    );
+    res.json(result.rows.map(r => ({
+      id: Number(r.id),
+      vorname: r.vorname,
+      nachname: r.nachname,
+      email: r.email,
+      abteilung: r.abteilung || '',
+      email_bestaetigt: Boolean(r.email_bestaetigt),
+      erstellt_am: r.erstellt_am
+    })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Ausstehende Konten konnten nicht geladen werden' });
+  }
+});
+
+app.post('/api/mitarbeiter/:id/freigeben', authMiddleware, async (req, res) => {
+  if (req.user.rolle !== 'vorgesetzter') {
+    return res.status(403).json({ error: 'Nur Vorgesetzte dürfen Konten freigeben' });
+  }
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Mitarbeiter-ID' });
+  }
+  try {
+    const updated = await pool.query(
+      `UPDATE mitarbeiter
+       SET freigegeben = TRUE
+       WHERE id = $1 AND aktiv = TRUE AND freigegeben = FALSE
+       RETURNING id, vorname, nachname, email`,
+      [targetId]
+    );
+    if (updated.rowCount === 0) {
+      return res.status(404).json({ error: 'Ausstehendes Konto nicht gefunden' });
+    }
+    res.json({ success: true, user: updated.rows[0] });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Konto konnte nicht freigegeben werden' });
+  }
+});
+
+app.delete('/api/mitarbeiter/:id/ablehnen', authMiddleware, async (req, res) => {
+  if (req.user.rolle !== 'vorgesetzter') {
+    return res.status(403).json({ error: 'Nur Vorgesetzte dürfen Konten ablehnen' });
+  }
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Mitarbeiter-ID' });
+  }
+  try {
+    const removed = await pool.query(
+      `DELETE FROM mitarbeiter
+       WHERE id = $1 AND freigegeben = FALSE
+       RETURNING id`,
+      [targetId]
+    );
+    if (removed.rowCount === 0) {
+      return res.status(404).json({ error: 'Ausstehendes Konto nicht gefunden' });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Konto konnte nicht abgelehnt werden' });
   }
 });
 
@@ -1870,7 +1953,7 @@ app.get('/api/kontakte', authMiddleware, async (req, res) => {
       `SELECT m.id, m.vorname, m.nachname, m.rolle, a.name AS abteilung
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON m.abteilung_id = a.id
-       WHERE m.aktiv = TRUE
+       WHERE m.aktiv = TRUE AND m.freigegeben = TRUE
        ORDER BY m.nachname ASC, m.vorname ASC`
     );
     res.json(result.rows.map(r => ({
@@ -1994,7 +2077,7 @@ app.post('/api/projekte', authMiddleware, async (req, res) => {
     const validMemberIds = [];
     if (memberIds.length > 0) {
       const checkRes = await client.query(
-        'SELECT id FROM mitarbeiter WHERE id = ANY($1::int[]) AND aktiv = TRUE',
+        'SELECT id FROM mitarbeiter WHERE id = ANY($1::int[]) AND aktiv = TRUE AND freigegeben = TRUE',
         [memberIds]
       );
       checkRes.rows.forEach(r => validMemberIds.push(Number(r.id)));
@@ -2133,7 +2216,7 @@ app.post('/api/projekte/:id/mitglieder', authMiddleware, async (req, res) => {
     }
 
     const validRes = await pool.query(
-      'SELECT id FROM mitarbeiter WHERE id = ANY($1::int[]) AND aktiv = TRUE',
+      'SELECT id FROM mitarbeiter WHERE id = ANY($1::int[]) AND aktiv = TRUE AND freigegeben = TRUE',
       [ids]
     );
     for (const r of validRes.rows) {
@@ -2789,7 +2872,7 @@ app.get('/api/direkt-chats', authMiddleware, async (req, res) => {
            AND dn.empfaenger_id = $1
            AND dn.id > COALESCE(g.zuletzt_gelesen_id, 0)
        ) unr ON TRUE
-       WHERE m.aktiv = TRUE AND m.id <> $1
+       WHERE m.aktiv = TRUE AND m.freigegeben = TRUE AND m.id <> $1
        ORDER BY (lm.id IS NULL) ASC, lm.erstellt_am DESC NULLS LAST, m.nachname ASC, m.vorname ASC`,
       [selfId]
     );
@@ -2824,7 +2907,7 @@ app.get('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, async (req, 
       `SELECT m.id, m.vorname, m.nachname, (m.vorname || ' ' || m.nachname) AS name, m.rolle, a.name AS abteilung
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON a.id = m.abteilung_id
-       WHERE m.id = $1 AND m.aktiv = TRUE`,
+       WHERE m.id = $1 AND m.aktiv = TRUE AND m.freigegeben = TRUE`,
       [partnerId]
     );
     if (partnerRes.rowCount === 0) {
@@ -2926,7 +3009,7 @@ app.post('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, chatSendLim
 
   try {
     const partnerCheck = await pool.query(
-      'SELECT id FROM mitarbeiter WHERE id = $1 AND aktiv = TRUE',
+      'SELECT id FROM mitarbeiter WHERE id = $1 AND aktiv = TRUE AND freigegeben = TRUE',
       [partnerId]
     );
     if (partnerCheck.rowCount === 0) {
@@ -2964,7 +3047,7 @@ app.post('/api/direkt-chats/:partnerId/dateien', authMiddleware, uploadLimiter, 
 
   try {
     const partnerCheck = await pool.query(
-      'SELECT id FROM mitarbeiter WHERE id = $1 AND aktiv = TRUE',
+      'SELECT id FROM mitarbeiter WHERE id = $1 AND aktiv = TRUE AND freigegeben = TRUE',
       [partnerId]
     );
     if (partnerCheck.rowCount === 0) {
