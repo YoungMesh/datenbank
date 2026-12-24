@@ -50,6 +50,119 @@ let hasLoadedInitialTasks = false;
 let isSavingReassign = false;
 let toastTimer = null;
 
+// === Benachrichtigungs-Sound (MP3) ===
+const NOTIFICATION_SOUND_URL = '/notification.mp3';
+const NOTIFICATION_SOUND_VOLUME = 0.6; // 0.0 (stumm) bis 1.0 (volle Lautstärke)
+let notificationAudio = null;
+let audioUnlocked = false;
+let audioUnlockInFlight = false;
+let lastSoundPlayedAt = 0;
+let lastUnreadByGroup = new Map();
+let hasUnreadBaseline = false;
+let lastSeenChatMsgIdByGroup = new Map();
+let backgroundPollTimer = null;
+
+function initNotificationAudio() {
+  if (!notificationAudio && typeof Audio !== 'undefined') {
+    notificationAudio = new Audio(NOTIFICATION_SOUND_URL);
+    notificationAudio.preload = 'auto';
+    notificationAudio.volume = NOTIFICATION_SOUND_VOLUME;
+  }
+  return notificationAudio;
+}
+
+// Browser erlauben Sounds erst nach dem ersten Klick/Tastendruck im Tab
+function tryUnlockNotificationAudio() {
+  if (audioUnlocked || audioUnlockInFlight) return;
+  const audio = initNotificationAudio();
+  if (!audio) return;
+  audioUnlockInFlight = true;
+  audio.muted = true;
+  const p = audio.play();
+  if (p && typeof p.then === 'function') {
+    p.then(() => {
+      audio.pause();
+      audio.currentTime = 0;
+      audio.muted = false;
+      audio.volume = NOTIFICATION_SOUND_VOLUME;
+      audioUnlocked = true;
+      document.removeEventListener('pointerdown', tryUnlockNotificationAudio);
+      document.removeEventListener('keydown', tryUnlockNotificationAudio);
+    }).catch(() => {
+      audio.muted = false;
+    }).finally(() => {
+      audioUnlockInFlight = false;
+    });
+  } else {
+    audio.muted = false;
+    audioUnlockInFlight = false;
+  }
+}
+
+function playNotificationSound() {
+  const now = Date.now();
+  if (now - lastSoundPlayedAt < 1500) return; // Kein Doppel-Sound bei mehreren Treffern
+  const audio = initNotificationAudio();
+  if (!audio) return;
+  lastSoundPlayedAt = now;
+  try {
+    audio.muted = false;
+    audio.volume = NOTIFICATION_SOUND_VOLUME;
+    audio.currentTime = 0;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+  } catch (_) {}
+}
+
+function syncUnreadSoundState(taskList, { allowSound = true } = {}) {
+  const nextUnreadByGroup = new Map();
+  (Array.isArray(taskList) ? taskList : []).forEach(t => {
+    const key = getTaskChatKey(t);
+    const cnt = Math.max(0, Number(t.chat_ungelesen || 0));
+    if (cnt > (nextUnreadByGroup.get(key) || 0)) {
+      nextUnreadByGroup.set(key, cnt);
+    }
+  });
+
+  let hasNewUnread = false;
+  if (hasUnreadBaseline && allowSound) {
+    const openChatKey = openChatTaskId !== null ? getTaskChatKey(openChatTaskId) : null;
+    for (const [key, cnt] of nextUnreadByGroup) {
+      if (key === openChatKey) continue; // Offener Chat wird direkt in loadTaskChat geprüft
+      if (cnt > (lastUnreadByGroup.get(key) || 0)) {
+        hasNewUnread = true;
+        break;
+      }
+    }
+  }
+
+  lastUnreadByGroup = nextUnreadByGroup;
+  hasUnreadBaseline = true;
+
+  if (hasNewUnread) {
+    playNotificationSound();
+  }
+}
+
+function stopBackgroundPoll() {
+  if (backgroundPollTimer) {
+    clearInterval(backgroundPollTimer);
+    backgroundPollTimer = null;
+  }
+}
+
+function startBackgroundPoll() {
+  stopBackgroundPoll();
+  // Prüft alle 10 Sek. auf neue Nachrichten, solange kein Chat offen ist
+  backgroundPollTimer = setInterval(() => {
+    if (!currentUser || document.visibilityState !== 'visible') return;
+    if (openChatTaskId !== null) return;
+    loadTasks({ silent: true });
+  }, 10000);
+}
+
 function getToken() {
   return sessionStorage.getItem('becker_jwt');
 }
@@ -188,8 +301,10 @@ function resetChatState() {
   chatDraftsByGroup = new Map();
   chatSnapshotByGroup = new Map();
   chatErrorByGroup = new Map();
+  lastSeenChatMsgIdByGroup = new Map();
+  lastUnreadByGroup = new Map();
+  hasUnreadBaseline = false;
   chatLoadingTaskId = null;
-  chatSendingTaskId = null;
 }
 
 function buildChatParticipantsHtml(chatKey) {
@@ -236,6 +351,7 @@ function buildChatMessagesHtml(taskIdNum, chatKey) {
 
 function updateTaskChatBadges(chatKey, unreadCount, totalCount = null) {
   const safeUnread = Math.max(0, Number(unreadCount) || 0);
+  lastUnreadByGroup.set(chatKey, safeUnread);
   tasks.forEach(t => {
     if (getTaskChatKey(t) === chatKey) {
       t.chat_ungelesen = safeUnread;
@@ -289,9 +405,21 @@ async function loadTaskChat(taskId, { silent = false, scrollToBottom = false } =
     chatErrorByGroup.delete(resolvedKey);
     if (chatLoadingTaskId === taskIdNum) chatLoadingTaskId = null;
 
+    const selfId = Number(currentUser.id);
+    const maxMsgId = messages.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0);
+    const prevMaxId = lastSeenChatMsgIdByGroup.get(resolvedKey);
+    const hasIncomingNewMsg = silent && prevMaxId !== undefined && messages.some(
+      m => Number(m.id) > prevMaxId && Number(m.sender_id) !== selfId
+    );
+    lastSeenChatMsgIdByGroup.set(resolvedKey, Math.max(prevMaxId || 0, maxMsgId));
+
     // Beim Laden/Pollen des geöffneten Chats wurde serverseitig als gelesen markiert
     updateTaskChatBadges(resolvedKey, 0, messages.length);
 
+    if (hasIncomingNewMsg) {
+      playNotificationSound();
+    }
+    
     if (silent && chatSnapshotByGroup.get(resolvedKey) === nextSnap) {
       return;
     }
@@ -548,6 +676,7 @@ function logout() {
   popoverDraftIds = new Set();
   popoverSearch = '';
   popoverDeptFilter = 'alle';
+  stopBackgroundPoll();
   resetChatState();
   lastTasksSnapshot = '';
   isLoadingTasks = false;
@@ -1098,6 +1227,7 @@ async function enterPortal(user) {
   updateViewTabsUI();
   setTaskDueToToday({ force: true });
   await loadTasks({ force: true });
+  startBackgroundPoll();
 }
 
 async function loadTasks({ silent = false, force = false } = {}) {
@@ -1112,6 +1242,7 @@ async function loadTasks({ silent = false, force = false } = {}) {
     const nextSnapshot = JSON.stringify(freshTasks);
     if (!force && nextSnapshot === lastTasksSnapshot) return;
 
+    syncUnreadSoundState(freshTasks, { allowSound: hasLoadedInitialTasks });
     tasks = freshTasks;
     lastTasksSnapshot = nextSnapshot;
     renderTasks({ animateNew: hasLoadedInitialTasks });
@@ -1715,6 +1846,8 @@ document.addEventListener('visibilitychange', () => {
 
 // === Start ===
 (async function init() {
+  document.addEventListener('pointerdown', tryUnlockNotificationAudio);
+  document.addEventListener('keydown', tryUnlockNotificationAudio);
   try {
     const abteilungen = await apiFetch('/api/abteilungen');
     document.getElementById('regAbteilung').innerHTML =
