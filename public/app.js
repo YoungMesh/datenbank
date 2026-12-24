@@ -233,10 +233,9 @@ function stopBackgroundPoll() {
 
 function startBackgroundPoll() {
   stopBackgroundPoll();
-  // Prüft alle 10 Sek. auf neue Nachrichten, solange kein Chat offen ist
+  // Prüft alle 10 Sek. auf neue Nachrichten – auch auf anderen Tabs
   backgroundPollTimer = setInterval(() => {
-    if (!currentUser || document.visibilityState !== 'visible') return;
-    if (openChatTaskId !== null) return;
+    if (!currentUser) return;
     loadTasks({ silent: true });
   }, 10000);
 }
@@ -366,7 +365,6 @@ function startChatPolling() {
       stopChatPolling();
       return;
     }
-    if (document.visibilityState !== 'visible') return;
     loadTaskChat(openChatTaskId, { silent: true });
   }, 5000);
 }
@@ -1303,6 +1301,7 @@ async function enterPortal(user) {
   }
 
   updateViewTabsUI();
+  ensureSoundToggleButton();
   setTaskDueToToday({ force: true });
   await loadTasks({ force: true });
   startBackgroundPoll();
@@ -1310,17 +1309,21 @@ async function enterPortal(user) {
 
 async function loadTasks({ silent = false, force = false } = {}) {
   if (!currentUser || isLoadingTasks) return;
-  if (silent && (openPopoverTaskId !== null || openInfoTaskId !== null || openChatTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
+  const uiBlocked = silent && (openPopoverTaskId !== null || openInfoTaskId !== null || openChatTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh());
+  if (uiBlocked && document.visibilityState === 'visible') return;
 
   isLoadingTasks = true;
   try {
     const freshTasks = await apiFetch('/api/aufgaben');
-    if (silent && (openPopoverTaskId !== null || openInfoTaskId !== null || openChatTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh())) return;
+    const stillBlocked = silent && (openPopoverTaskId !== null || openInfoTaskId !== null || openChatTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh());
+
+    syncUnreadSoundState(freshTasks, { allowSound: hasLoadedInitialTasks });
+
+    if (stillBlocked) return;
 
     const nextSnapshot = JSON.stringify(freshTasks);
     if (!force && nextSnapshot === lastTasksSnapshot) return;
 
-    syncUnreadSoundState(freshTasks, { allowSound: hasLoadedInitialTasks });
     tasks = freshTasks;
     lastTasksSnapshot = nextSnapshot;
     renderTasks({ animateNew: hasLoadedInitialTasks });
