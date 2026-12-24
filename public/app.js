@@ -424,8 +424,9 @@ function updateViewTabsUI() {
   mineBtn.classList.toggle('active', isMine);
   mineBtn.setAttribute('aria-selected', String(isMine));
   empBtn.classList.toggle('hidden', !isBoss);
-  empBtn.classList.toggle('active', isEmp);
-  empBtn.setAttribute('aria-selected', String(isEmp));
+  empBtn.hidden = !isBoss;
+  empBtn.classList.toggle('active', isBoss && isEmp);
+  empBtn.setAttribute('aria-selected', String(isBoss && isEmp));
   calBtn.classList.toggle('active', isCal);
   calBtn.setAttribute('aria-selected', String(isCal));
 
