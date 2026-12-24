@@ -440,6 +440,21 @@ function packWeekSegments(weekTasks, weekStartKey, weekEndKey) {
   return lanes;
 }
 
+function getLaneSizingVars(laneCount, isMonth) {
+  if (isMonth) {
+    if (laneCount <= 1) return '--bar-h:30px;--bar-gap:6px;--bar-font:12px;--bar-pad-x:9px;--bar-radius:7px;';
+    if (laneCount === 2) return '--bar-h:26px;--bar-gap:5px;--bar-font:11.5px;--bar-pad-x:8px;--bar-radius:6px;';
+    if (laneCount <= 4) return '--bar-h:22px;--bar-gap:4px;--bar-font:11px;--bar-pad-x:7px;--bar-radius:6px;';
+    return '--bar-h:19px;--bar-gap:3px;--bar-font:10px;--bar-pad-x:6px;--bar-radius:5px;';
+  }
+  if (laneCount <= 1) return '--bar-h:42px;--bar-gap:8px;--bar-font:13.5px;--bar-pad-x:12px;--bar-radius:9px;';
+  if (laneCount === 2) return '--bar-h:36px;--bar-gap:7px;--bar-font:12.5px;--bar-pad-x:11px;--bar-radius:8px;';
+  if (laneCount === 3) return '--bar-h:31px;--bar-gap:6px;--bar-font:12px;--bar-pad-x:10px;--bar-radius:7px;';
+  if (laneCount === 4) return '--bar-h:27px;--bar-gap:5px;--bar-font:11.5px;--bar-pad-x:9px;--bar-radius:7px;';
+  if (laneCount <= 6) return '--bar-h:23px;--bar-gap:4px;--bar-font:11px;--bar-pad-x:8px;--bar-radius:6px;';
+  return '--bar-h:20px;--bar-gap:3px;--bar-font:10.5px;--bar-pad-x:7px;--bar-radius:5px;';
+}
+
 function renderCalendar() {
   if (!currentUser) return;
   const container = document.getElementById('calGridContainer');
