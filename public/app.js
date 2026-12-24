@@ -237,6 +237,9 @@ function startBackgroundPoll() {
   backgroundPollTimer = setInterval(() => {
     if (!currentUser) return;
     loadTasks({ silent: true });
+    if (typeof refreshCommUnreadCounts === 'function') {
+      refreshCommUnreadCounts({ allowSound: true });
+    }
   }, 10000);
 }
 
@@ -294,10 +297,31 @@ function getMitarbeiterMap() {
   return map;
 }
 
+function isInsideProjectWorkspace() {
+  return activeView === 'projects' && typeof activeProjectId === 'number' && activeProjectId !== null;
+}
+
+function getWorkspaceTasks() {
+  if (isInsideProjectWorkspace() && Array.isArray(projectTasks)) {
+    return projectTasks;
+  }
+  return getVisibleTasks();
+}
+
+function findTaskById(id) {
+  const idNum = Number(id);
+  if (isInsideProjectWorkspace() && Array.isArray(projectTasks)) {
+    const inProj = projectTasks.find(t => Number(t.id) === idNum);
+    if (inProj) return inProj;
+  }
+  return tasks.find(t => Number(t.id) === idNum) || (Array.isArray(projectTasks) ? projectTasks.find(t => Number(t.id) === idNum) : null) || null;
+}
+
 function getMitarbeiterName(id) {
   const found = allMitarbeiter.find(m => Number(m.id) === Number(id));
   if (found) return `${found.vorname} ${found.nachname}`;
-  const fromTask = tasks.find(t => Number(t.empfaenger_id) === Number(id));
+  const fromTask = getWorkspaceTasks().find(t => Number(t.empfaenger_id) === Number(id))
+    || tasks.find(t => Number(t.empfaenger_id) === Number(id));
   return fromTask ? fromTask.empfaenger_name : 'Mitarbeiter';
 }
 
@@ -321,7 +345,7 @@ function getTaskChatKey(taskOrId) {
     return String(taskOrId.gruppe_id || `legacy-${Number(taskOrId.id)}`);
   }
   const idNum = Number(taskOrId);
-  const found = tasks.find(t => Number(t.id) === idNum);
+  const found = findTaskById(idNum);
   return found && found.gruppe_id ? String(found.gruppe_id) : `legacy-${idNum}`;
 }
 
@@ -428,18 +452,21 @@ function buildChatMessagesHtml(taskIdNum, chatKey) {
 function updateTaskChatBadges(chatKey, unreadCount, totalCount = null) {
   const safeUnread = Math.max(0, Number(unreadCount) || 0);
   lastUnreadByGroup.set(chatKey, safeUnread);
-  tasks.forEach(t => {
-    if (getTaskChatKey(t) === chatKey) {
-      t.chat_ungelesen = safeUnread;
-      if (totalCount !== null) t.chat_anzahl = Math.max(0, Number(totalCount) || 0);
+  const lists = Array.isArray(projectTasks) ? [tasks, projectTasks] : [tasks];
+  lists.forEach(list => {
+    list.forEach(t => {
+      if (getTaskChatKey(t) === chatKey) {
+        t.chat_ungelesen = safeUnread;
+        if (totalCount !== null) t.chat_anzahl = Math.max(0, Number(totalCount) || 0);
 
-      const badge = document.getElementById(`chatCount-${Number(t.id)}`);
-      if (badge) {
-        badge.textContent = safeUnread > 0 ? String(safeUnread) : '';
-        badge.classList.toggle('has-msgs', safeUnread > 0);
-        badge.style.display = safeUnread > 0 ? '' : 'none';
+        const badge = document.getElementById(`chatCount-${Number(t.id)}`);
+        if (badge) {
+          badge.textContent = safeUnread > 0 ? String(safeUnread) : '';
+          badge.classList.toggle('has-msgs', safeUnread > 0);
+          badge.style.display = safeUnread > 0 ? '' : 'none';
+        }
       }
-    }
+    });
   });
 }
 
@@ -768,9 +795,16 @@ function logout() {
   hasLoadedInitialTasks = false;
   isSavingReassign = false;
   resetCalendarState();
+  if (typeof resetProjectsState === 'function') resetProjectsState();
+  if (typeof resetDirectChatState === 'function') resetDirectChatState();
 
   document.getElementById('appScreen').classList.add('hidden');
   document.getElementById('calendarWorkspace').classList.add('hidden');
+  document.getElementById('projectsListView')?.classList.add('hidden');
+  document.getElementById('activeProjectHeader')?.classList.add('hidden');
+  document.getElementById('projectChatView')?.classList.add('hidden');
+  document.getElementById('projectMembersView')?.classList.add('hidden');
+  document.getElementById('messagesWorkspace')?.classList.add('hidden');
   document.getElementById('tasksWorkspace').classList.remove('hidden');
   document.getElementById('employeeFilterBar').classList.add('hidden');
   document.getElementById('authScreen').classList.remove('hidden');
@@ -965,17 +999,23 @@ async function refreshMitarbeiter() {
   return true;
 }
 
-// === Reiter-Navigation (Meine Aufgaben | Mitarbeiter | Kalender) ===
+// === Reiter-Navigation (Meine Aufgaben | Mitarbeiter | Kalender | Projekte | Nachrichten) ===
 function updateViewTabsUI() {
   if (!currentUser) return;
   const isBoss = currentUser.rolle === 'vorgesetzter';
   const isMine = activeView === 'mine';
   const isEmp = activeView === 'employees';
   const isCal = activeView === 'calendar';
+  const isProj = activeView === 'projects';
+  const isMsg = activeView === 'messages';
+  const inOpenProj = isProj && typeof activeProjectId === 'number' && activeProjectId !== null;
+  const projSub = inOpenProj ? activeProjectSubTab : null;
 
   const mineBtn = document.getElementById('tabViewMine');
   const empBtn = document.getElementById('tabViewEmployees');
   const calBtn = document.getElementById('tabViewCalendar');
+  const projBtn = document.getElementById('tabViewProjects');
+  const msgBtn = document.getElementById('tabViewMessages');
 
   mineBtn.classList.toggle('active', isMine);
   mineBtn.setAttribute('aria-selected', String(isMine));
@@ -985,9 +1025,25 @@ function updateViewTabsUI() {
   empBtn.setAttribute('aria-selected', String(isBoss && isEmp));
   calBtn.classList.toggle('active', isCal);
   calBtn.setAttribute('aria-selected', String(isCal));
+  projBtn?.classList.toggle('active', isProj);
+  projBtn?.setAttribute('aria-selected', String(isProj));
+  msgBtn?.classList.toggle('active', isMsg);
+  msgBtn?.setAttribute('aria-selected', String(isMsg));
 
-  document.getElementById('tasksWorkspace').classList.toggle('hidden', isCal);
-  document.getElementById('calendarWorkspace').classList.toggle('hidden', !isCal);
+  const showTasksWs = isMine || isEmp || (inOpenProj && projSub === 'tasks');
+  const showCalWs = isCal || (inOpenProj && projSub === 'calendar');
+  const showProjList = isProj && !inOpenProj;
+  const showProjHeader = inOpenProj;
+  const showProjChat = inOpenProj && projSub === 'chat';
+  const showProjMembers = inOpenProj && projSub === 'members';
+
+  document.getElementById('tasksWorkspace').classList.toggle('hidden', !showTasksWs);
+  document.getElementById('calendarWorkspace').classList.toggle('hidden', !showCalWs);
+  document.getElementById('projectsListView')?.classList.toggle('hidden', !showProjList);
+  document.getElementById('activeProjectHeader')?.classList.toggle('hidden', !showProjHeader);
+  document.getElementById('projectChatView')?.classList.toggle('hidden', !showProjChat);
+  document.getElementById('projectMembersView')?.classList.toggle('hidden', !showProjMembers);
+  document.getElementById('messagesWorkspace')?.classList.toggle('hidden', !isMsg);
   document.getElementById('employeeFilterBar').classList.toggle('hidden', !isBoss || !isEmp);
   if (!isEmp) closeEmpFilterDropdown();
 }
@@ -997,7 +1053,22 @@ function setActiveView(view) {
   const isBoss = currentUser.rolle === 'vorgesetzter';
   const prevView = activeView;
   if (view === 'employees' && !isBoss) return;
-  activeView = (view === 'calendar' || view === 'employees') ? view : 'mine';
+  const allowedViews = new Set(['mine', 'employees', 'calendar', 'projects', 'messages']);
+  activeView = allowedViews.has(view) ? view : 'mine';
+
+  if (typeof stopProjectChatPolling === 'function') stopProjectChatPolling();
+  if (typeof stopDmPolling === 'function') stopDmPolling();
+
+  // Beim Klick auf "Projekte" immer zur Übersicht zurück (oder beim Verlassen Projekt schließen)
+  if (activeView === 'projects' && prevView === 'projects' && typeof activeProjectId === 'number' && activeProjectId !== null) {
+    closeActiveProject();
+    return;
+  }
+  if (activeView !== 'projects' && typeof activeProjectId === 'number' && activeProjectId !== null) {
+    activeProjectId = null;
+    activeProjectSubTab = 'tasks';
+    projectTasks = [];
+  }
 
   openPopoverTaskId = null;
   openInfoTaskId = null;
@@ -1012,8 +1083,17 @@ function setActiveView(view) {
   }
 
   updateViewTabsUI();
-  renderTasks();
-  if (activeView === 'calendar') renderCalendar();
+  if (activeView === 'mine' || activeView === 'employees') {
+    renderTasks();
+  } else if (activeView === 'calendar') {
+    renderCalendar();
+  } else if (activeView === 'projects') {
+    renderProjectsGrid();
+    loadProjects();
+  } else if (activeView === 'messages') {
+    loadDirectConversations({ force: true });
+    if (typeof startDmPolling === 'function') startDmPolling();
+  }
 
   if (isBoss && (activeView === 'employees' || activeView === 'calendar')) {
     refreshMitarbeiter()
@@ -1028,7 +1108,9 @@ function setActiveView(view) {
       })
       .catch(() => {});
   }
-  if (activeView !== prevView) loadTasks({ force: true });
+  if (activeView !== prevView && (activeView === 'mine' || activeView === 'employees' || activeView === 'calendar')) {
+    loadTasks({ force: true });
+  }
 }
 
 // === Mitarbeiter-Verzeichnis & Filter im Reiter "Mitarbeiter" ===
@@ -1108,6 +1190,7 @@ function renderEmployeeFilterControls(employeeTasks) {
   }
 
   document.getElementById('empFilterResetBtn').classList.toggle('hidden', selectedEmployeeId === 'alle' && selectedDeptFilter === 'alle');
+  document.getElementById('empFilterChatBtn')?.classList.toggle('hidden', selectedEmployeeId === 'alle');
   const peopleCnt = new Set(scopedTasks.map(t => Number(t.empfaenger_id))).size;
   const taskWord = scopedTasks.length === 1 ? 'Aufgabe' : 'Aufgaben';
   document.getElementById('empFilterMeta').textContent = selectedEmployeeId === 'alle'
@@ -1287,6 +1370,8 @@ async function enterPortal(user) {
   popoverSearch = '';
   popoverDeptFilter = 'alle';
   resetCalendarState();
+  if (typeof resetProjectsState === 'function') resetProjectsState();
+  if (typeof resetDirectChatState === 'function') resetDirectChatState();
 
   document.getElementById('authScreen').classList.add('hidden');
   document.getElementById('appScreen').classList.remove('hidden');
@@ -1313,7 +1398,14 @@ async function enterPortal(user) {
   ensureSoundToggleButton();
   setTaskDueToToday({ force: true });
   await loadTasks({ force: true });
+  if (typeof refreshCommUnreadCounts === 'function') {
+    refreshCommUnreadCounts({ allowSound: false });
+  }
   startBackgroundPoll();
+}
+
+function refreshTasks() {
+  loadTasks({ force: true });
 }
 
 async function loadTasks({ silent = false, force = false } = {}) {
@@ -1333,10 +1425,22 @@ async function loadTasks({ silent = false, force = false } = {}) {
     if (stillBlocked) return;
 
     const nextSnapshot = JSON.stringify(freshTasks);
-    if (!force && nextSnapshot === lastTasksSnapshot) return;
+    const globalChanged = force || nextSnapshot !== lastTasksSnapshot;
 
-    tasks = freshTasks;
-    lastTasksSnapshot = nextSnapshot;
+    if (globalChanged) {
+      tasks = freshTasks;
+      lastTasksSnapshot = nextSnapshot;
+    }
+
+    if (isInsideProjectWorkspace() && typeof loadProjectTasks === 'function') {
+      await loadProjectTasks({ silent, force });
+      renderTasks({ animateNew: false }); // Globale Badges aktualisieren
+      hasLoadedInitialTasks = true;
+      return;
+    }
+
+    if (!globalChanged) return;
+
     renderTasks({ animateNew: hasLoadedInitialTasks });
     if (activeView === 'calendar') renderCalendar();
     hasLoadedInitialTasks = true;
@@ -1367,6 +1471,8 @@ async function handleCreateTask(e) {
   submitBtn.disabled = true;
   submitBtn.textContent = 'Speichert...';
 
+  const currentProjectId = isInsideProjectWorkspace() ? activeProjectId : null;
+
   try {
     await apiFetch('/api/aufgaben', {
       method: 'POST',
@@ -1375,7 +1481,8 @@ async function handleCreateTask(e) {
         beschreibung: cleanDesc,
         prioritaet: document.getElementById('taskPriority').value,
         faellig_am: document.getElementById('taskDue').value || null,
-        zugewiesen_an_ids: selectedIds
+        zugewiesen_an_ids: selectedIds,
+        ...(currentProjectId ? { projekt_id: currentProjectId } : {})
       })
     });
 
@@ -1475,7 +1582,7 @@ function toggleAssigneePopover(taskId, event) {
   const numericId = Number(taskId);
   if (openPopoverTaskId === numericId) return closeAssigneePopover();
 
-  const task = tasks.find(t => Number(t.id) === numericId);
+  const task = findTaskById(numericId);
   openPopoverTaskId = numericId;
   openInfoTaskId = null;
   popoverDraftIds = new Set(task ? [Number(task.empfaenger_id)] : []);
@@ -1487,14 +1594,14 @@ function toggleAssigneePopover(taskId, event) {
 
 function onPopoverSearchInput(taskId, val) {
   popoverSearch = val;
-  const task = tasks.find(t => Number(t.id) === Number(taskId));
+  const task = findTaskById(taskId);
   const listEl = document.getElementById(`popoverList-${taskId}`);
   if (task && listEl) listEl.innerHTML = buildPopoverListHtml(task);
 }
 
 function onPopoverDeptChange(taskId, val) {
   popoverDeptFilter = val || 'alle';
-  const task = tasks.find(t => Number(t.id) === Number(taskId));
+  const task = findTaskById(taskId);
   const listEl = document.getElementById(`popoverList-${taskId}`);
   if (task && listEl) listEl.innerHTML = buildPopoverListHtml(task);
 }
@@ -1640,7 +1747,8 @@ function renderTasks({ animateNew = false } = {}) {
   calBadge.textContent = calOpen;
   calBadge.classList.toggle('has-open', calOpen > 0);
 
-  let scopedTasks = mineTasks;
+  const inProject = isInsideProjectWorkspace();
+  let scopedTasks = inProject ? getWorkspaceTasks() : mineTasks;
   if (isBoss) {
     const employeeTasks = visibleTasks.filter(t => Number(t.empfaenger_id) !== selfId);
     const empOpen = employeeTasks.filter(t => t.status !== 'erledigt').length;
@@ -1648,7 +1756,7 @@ function renderTasks({ animateNew = false } = {}) {
     empBadge.textContent = empOpen;
     empBadge.classList.toggle('has-open', empOpen > 0);
 
-    if (activeView === 'employees') {
+    if (!inProject && activeView === 'employees') {
       renderEmployeeFilterControls(employeeTasks);
       const empMap = getMitarbeiterMap();
       scopedTasks = employeeTasks.filter(t => {
@@ -1682,7 +1790,9 @@ function renderTasks({ animateNew = false } = {}) {
   const listEl = document.getElementById('taskList');
   if (filtered.length === 0) {
     let emptyText = 'Keine Aufgaben in dieser Ansicht vorhanden.';
-    if (isBoss && activeView === 'employees') {
+    if (inProject) {
+      emptyText = 'Noch keine Aufgaben in diesem Projekt. Legen Sie links die erste Aufgabe an.';
+    } else if (isBoss && activeView === 'employees') {
       emptyText = selectedEmployeeId !== 'alle'
         ? `Keine Aufgaben für ${getMitarbeiterName(selectedEmployeeId)} in dieser Ansicht vorhanden.`
         : 'Keine Mitarbeiter-Aufgaben in dieser Ansicht vorhanden.';
@@ -1690,7 +1800,7 @@ function renderTasks({ animateNew = false } = {}) {
       emptyText = 'Du hast derzeit keine eigenen Aufgaben in dieser Ansicht.';
     }
     listEl.innerHTML = `<div class="bg-white border border-sandBorder rounded-2xl p-8 text-center text-sm text-muted">${escapeHtml(emptyText)}</div>`;
-    knownTaskIds = new Set(tasks.map(t => Number(t.id)));
+    knownTaskIds = new Set(getWorkspaceTasks().map(t => Number(t.id)));
     return;
   }
 
@@ -1714,7 +1824,9 @@ function renderTasks({ animateNew = false } = {}) {
     const chatKey = getTaskChatKey(t);
     const isDone = t.status === 'erledigt';
     const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
-    const canDelete = isBoss || !isBossTask;
+    const isMyTask = Number(t.empfaenger_id) === selfId;
+    const canToggle = isBoss || isMyTask;
+    const canDelete = isBoss || (!isBossTask && isMyTask);
     const isPopoverOpen = openPopoverTaskId === taskIdNum;
     const isInfoOpen = openInfoTaskId === taskIdNum;
     const isChatOpen = openChatTaskId === taskIdNum;
@@ -1723,13 +1835,17 @@ function renderTasks({ animateNew = false } = {}) {
     const prioClass = Object.hasOwn(prioColors, t.prioritaet) ? prioColors[t.prioritaet] : prioColors.mittel;
     const dueKey = parseLocalDateKey(t.faellig_am);
     const dueText = dueKey ? new Date(dueKey + 'T12:00:00').toLocaleDateString('de-DE') : 'Keine Frist';
+    const projColor = (typeof getSafeProjectColor === 'function') ? getSafeProjectColor(t.projekt_farbe) : '#0071e3';
+    const projectBadgeHtml = (!inProject && t.projekt_id && t.projekt_name)
+      ? `<button type="button" data-onclick="openProject(${Number(t.projekt_id)})" class="task-project-pill" title="Projekt öffnen"><span class="project-dot-xs" style="background:${projColor}"></span>${escapeHtml(t.projekt_name)}</button>`
+      : '';
 
     const assignees = getTaskAssignees(t);
     const hasMultipleAssignees = assignees.length > 1;
     const unreadCount = (openChatKey !== null && chatKey === openChatKey)
       ? 0
       : Math.max(0, Number(t.chat_ungelesen || 0));
-    const showChat = isBossTask || hasMultipleAssignees || Number(t.chat_anzahl || 0) > 0 || unreadCount > 0;
+    const showChat = (isBoss || isMyTask) && (isBossTask || hasMultipleAssignees || Number(t.chat_anzahl || 0) > 0 || unreadCount > 0);
 
     const buildReassignPopoverHtml = (alignRight = false) => isPopoverOpen ? `
       <div id="popover-${taskIdNum}" class="assignee-popover ${alignRight ? 'assignee-popover--right' : ''}" data-onclick="event.stopPropagation()">
@@ -1849,13 +1965,16 @@ function renderTasks({ animateNew = false } = {}) {
               <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border ${prioClass}">
                 Priorität: ${escapeHtml(t.prioritaet)}
               </span>
+              ${projectBadgeHtml}
             </div>
             <h3 class="font-serif text-lg font-medium ${isDone ? 'line-through text-subtle' : 'text-ink'}">${escapeHtml(t.titel)}</h3>
           </div>
           <div class="flex items-center gap-2">
-            <button type="button" data-onclick="toggleTaskStatus(${taskIdNum}, '${isDone ? 'erledigt' : 'offen'}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
-              ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
-            </button>
+            ${canToggle ? `
+              <button type="button" data-onclick="toggleTaskStatus(${taskIdNum}, '${isDone ? 'erledigt' : 'offen'}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
+                ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
+              </button>
+            ` : `<span class="text-[11px] font-medium px-2.5 py-1 rounded-xl bg-sand text-muted">${isDone ? 'Erledigt' : 'Offen'}</span>`}
             ${infoActionHtml}
             ${canDelete ? `<button type="button" data-onclick="deleteTask(${taskIdNum})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
           </div>
@@ -1879,7 +1998,7 @@ function renderTasks({ animateNew = false } = {}) {
     if (nextChatEl) nextChatEl.scrollTop = prevChatScroll;
   }
 
-  knownTaskIds = new Set(tasks.map(t => Number(t.id)));
+  knownTaskIds = new Set(getWorkspaceTasks().map(t => Number(t.id)));
 }
 
 // === Globale Listener ===
@@ -1906,7 +2025,9 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (calDetailTaskId !== null || !document.getElementById('calCreateModal')?.classList.contains('hidden')) {
+  if (!document.getElementById('projectModal')?.classList.contains('hidden')) {
+    closeProjectModal();
+  } else if (calDetailTaskId !== null || !document.getElementById('calCreateModal')?.classList.contains('hidden')) {
     closeCalDetailModal();
     closeCalCreateModal();
   } else if (calNoDateOpen) {
@@ -1929,7 +2050,14 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && currentUser) {
     setTaskDueToToday({ force: false });
-    if (openChatTaskId !== null) {
+    if (typeof refreshCommUnreadCounts === 'function') {
+      refreshCommUnreadCounts({ allowSound: true });
+    }
+    if (activeView === 'projects' && activeProjectId !== null && activeProjectSubTab === 'chat' && typeof loadProjectChat === 'function') {
+      loadProjectChat(activeProjectId, { silent: true });
+    } else if (activeView === 'messages' && activeDmPartnerId !== null && typeof loadDirectMessages === 'function') {
+      loadDirectMessages(activeDmPartnerId, { silent: true });
+    } else if (openChatTaskId !== null) {
       loadTaskChat(openChatTaskId, { silent: true });
     } else if (openPopoverTaskId === null && openInfoTaskId === null && !isSavingReassign && !empFilterDropdownOpen && !isCalendarBlockingRefresh()) {
       loadTasks({ silent: true });
