@@ -1096,6 +1096,7 @@ async function enterPortal(user) {
   }
 
   updateViewTabsUI();
+  setTaskDueToToday({ force: true });
   await loadTasks({ force: true });
 }
 
@@ -1157,7 +1158,7 @@ async function handleCreateTask(e) {
 
     document.getElementById('taskTitle').value = '';
     descEl.innerHTML = '';
-    document.getElementById('taskDue').value = '';
+    setTaskDueToToday({ force: true });
     if (currentUser.rolle === 'vorgesetzter') {
       createSelectedIds = new Set([Number(currentUser.id)]);
       createSearch = '';
@@ -1703,6 +1704,7 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && currentUser) {
+    setTaskDueToToday({ force: false });
     if (openChatTaskId !== null) {
       loadTaskChat(openChatTaskId, { silent: true });
     } else if (openPopoverTaskId === null && openInfoTaskId === null && !isSavingReassign && !empFilterDropdownOpen && !isCalendarBlockingRefresh()) {
