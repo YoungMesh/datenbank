@@ -99,7 +99,85 @@ function tryUnlockNotificationAudio() {
   }
 }
 
+const SOUND_PREF_KEY = 'becker_sound_enabled';
+let soundEnabled = true;
+try {
+  soundEnabled = localStorage.getItem(SOUND_PREF_KEY) !== 'false';
+} catch (_) {}
+
+function saveSoundPreference(enabled) {
+  soundEnabled = Boolean(enabled);
+  try {
+    localStorage.setItem(SOUND_PREF_KEY, soundEnabled ? 'true' : 'false');
+  } catch (_) {}
+  updateSoundToggleButton();
+}
+
+function updateSoundToggleButton() {
+  const btn = document.getElementById('soundToggleBtn');
+  if (!btn) return;
+  if (soundEnabled) {
+    btn.textContent = '🔔 Ton an';
+    btn.style.background = '#ffffff';
+    btn.style.color = '#1d1d1f';
+    btn.style.border = '1px solid #d2d2d7';
+    btn.title = 'Benachrichtigungs-Sound ausschalten';
+    btn.setAttribute('aria-pressed', 'true');
+  } else {
+    btn.textContent = '🔕 Ton aus';
+    btn.style.background = '#f2f2f7';
+    btn.style.color = '#6e6e73';
+    btn.style.border = '1px solid #d2d2d7';
+    btn.title = 'Benachrichtigungs-Sound einschalten';
+    btn.setAttribute('aria-pressed', 'false');
+  }
+}
+
+function toggleNotificationSound() {
+  saveSoundPreference(!soundEnabled);
+  if (soundEnabled) {
+    tryUnlockNotificationAudio();
+    showToast('Benachrichtigungs-Sound eingeschaltet.');
+  } else {
+    showToast('Benachrichtigungs-Sound stummgeschaltet.');
+  }
+}
+
+function ensureSoundToggleButton() {
+  let btn = document.getElementById('soundToggleBtn');
+  if (btn) return btn;
+  const appScreen = document.getElementById('appScreen');
+  if (!appScreen) return null;
+
+  btn = document.createElement('button');
+  btn.id = 'soundToggleBtn';
+  btn.type = 'button';
+  btn.onclick = toggleNotificationSound;
+  btn.style.cssText = [
+    'position:fixed',
+    'bottom:18px',
+    'right:18px',
+    'z-index:45',
+    'display:inline-flex',
+    'align-items:center',
+    'gap:6px',
+    'padding:8px 14px',
+    'border-radius:999px',
+    'font-size:12px',
+    'font-weight:600',
+    'line-height:1',
+    'cursor:pointer',
+    'box-shadow:0 4px 14px rgba(0,0,0,0.08)',
+    'transition:all 0.15s ease'
+  ].join(';');
+
+  appScreen.appendChild(btn);
+  updateSoundToggleButton();
+  return btn;
+}
+
 function playNotificationSound() {
+  if (!soundEnabled) return;
   const now = Date.now();
   if (now - lastSoundPlayedAt < 1500) return; // Kein Doppel-Sound bei mehreren Treffern
   const audio = initNotificationAudio();
