@@ -14,6 +14,7 @@ let calNoDateOpen = false;
 let calDetailTaskId = null;
 let calCreateDraftIds = new Set();
 let calCreateSearch = '';
+let calCreateDept = 'alle';
 let calIsSaving = false;
 
 function resetCalendarState() {
@@ -30,6 +31,7 @@ function resetCalendarState() {
   calDetailTaskId = null;
   calCreateDraftIds = new Set();
   calCreateSearch = '';
+  calCreateDept = 'alle';
   calIsSaving = false;
 
   const statusSel = document.getElementById('calStatusFilter');
@@ -514,6 +516,7 @@ function renderCalendar() {
             <div class="cal-day-cell-head">
               <span class="cal-day-num ${isToday ? 'is-today' : ''} ${outside ? 'is-outside' : ''}">${d.getDate()}</span>
               ${showMonth ? `<span class="cal-day-month-tag">${escapeHtml(d.toLocaleDateString('de-DE', { month: 'short' }))}</span>` : ''}
+              ${calMode === 'month' ? `<button type="button" class="cal-day-quick-add" data-onclick="openCalCreateModal('${key}')" title="Aufgabe am ${d.toLocaleDateString('de-DE')} anlegen" aria-label="Aufgabe am ${d.toLocaleDateString('de-DE')} anlegen">+</button>` : ''}
             </div>
           `;
         }).join('')}
@@ -609,15 +612,18 @@ function openCalDetailModal(taskId) {
     : '';
 
   const reassignHtml = isBoss && allMitarbeiter.length > 0 ? `
-    <div class="cal-detail-reassign">
-      <select id="calDetailReassignSelect" class="cal-select flex-1" aria-label="Mitarbeiter neu zuweisen">
-        ${allMitarbeiter.map(m => `
-          <option value="${Number(m.id)}" ${Number(m.id) === Number(task.empfaenger_id) ? 'selected' : ''}>
-            ${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}${m.abteilung ? ' · ' + escapeHtml(m.abteilung) : ''}
-          </option>
-        `).join('')}
-      </select>
-      <button type="button" data-onclick="handleCalReassign(${numericId})" class="cal-ghost-btn">Zuweisen</button>
+    <div class="cal-detail-reassign-wrap">
+      <label class="cal-detail-reassign-label" for="calDetailReassignSelect">Mitarbeiter neu zuweisen</label>
+      <div class="cal-detail-reassign">
+        <select id="calDetailReassignSelect" class="cal-select flex-1" aria-label="Mitarbeiter neu zuweisen">
+          ${allMitarbeiter.map(m => `
+            <option value="${Number(m.id)}" ${Number(m.id) === Number(task.empfaenger_id) ? 'selected' : ''}>
+              ${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}${m.abteilung ? ' · ' + escapeHtml(m.abteilung) : ''}
+            </option>
+          `).join('')}
+        </select>
+        <button type="button" data-onclick="handleCalReassign(${numericId})" class="cal-ghost-btn">Zuweisen</button>
+      </div>
     </div>
   ` : '';
 
@@ -709,6 +715,19 @@ function openCalCreateModal(prefillDateKey = null) {
   const descEl = document.getElementById('calCreateDesc');
   if (descEl) descEl.value = '';
 
+  const projBadge = document.getElementById('calCreateProjectBadge');
+  if (projBadge) {
+    const inProj = typeof isInsideProjectWorkspace === 'function' && isInsideProjectWorkspace();
+    const proj = inProj && typeof getActiveProject === 'function' ? getActiveProject() : null;
+    if (proj && proj.name) {
+      projBadge.textContent = proj.name;
+      projBadge.classList.remove('hidden');
+    } else {
+      projBadge.textContent = '';
+      projBadge.classList.add('hidden');
+    }
+  }
+
   const isBoss = currentUser.rolle === 'vorgesetzter';
   const wrap = document.getElementById('calCreateAssigneeWrap');
   wrap?.classList.toggle('hidden', !isBoss);
@@ -719,8 +738,15 @@ function openCalCreateModal(prefillDateKey = null) {
       : Number(currentUser.id);
     calCreateDraftIds = new Set([defaultId]);
     calCreateSearch = '';
+    calCreateDept = 'alle';
     const sEl = document.getElementById('calCreateSearch');
     if (sEl) sEl.value = '';
+    document.getElementById('calCreateSearchClearBtn')?.classList.add('hidden');
+    const deptSel = document.getElementById('calCreateDeptSelect');
+    if (deptSel) {
+      populateDeptSelect(deptSel, calCreateDept, { list: allMitarbeiter, tasksList: [], empMap: getMitarbeiterMap() });
+    }
+    renderCalCreateAssigneeSummary();
     renderCalCreateAssigneeList();
   } else {
     calCreateDraftIds = new Set([Number(currentUser.id)]);
@@ -736,6 +762,86 @@ function closeCalCreateModal() {
 
 function onCalCreateSearchInput(val) {
   calCreateSearch = val || '';
+  document.getElementById('calCreateSearchClearBtn')?.classList.toggle('hidden', !calCreateSearch);
+  renderCalCreateAssigneeList();
+}
+
+function clearCalCreateSearch() {
+  calCreateSearch = '';
+  const inp = document.getElementById('calCreateSearch');
+  if (inp) { inp.value = ''; inp.focus(); }
+  document.getElementById('calCreateSearchClearBtn')?.classList.add('hidden');
+  renderCalCreateAssigneeList();
+}
+
+function onCalCreateDeptChange(val) {
+  calCreateDept = val || 'alle';
+  renderCalCreateAssigneeList();
+}
+
+function getFilteredCalCreateEmployees() {
+  if (!currentUser) return [];
+  const selfId = Number(currentUser.id);
+  const matches = allMitarbeiter.filter(m => {
+    if (calCreateDept !== 'alle' && getDeptKey(m.abteilung) !== calCreateDept) return false;
+    return matchesSearchTokens(calCreateSearch, `${m.vorname} ${m.nachname} ${m.email || ''} ${m.abteilung || ''}`);
+  });
+  matches.sort((a, b) => {
+    const aSelf = Number(a.id) === selfId ? 0 : 1;
+    const bSelf = Number(b.id) === selfId ? 0 : 1;
+    if (aSelf !== bSelf) return aSelf - bSelf;
+    return `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de');
+  });
+  return matches;
+}
+
+function renderCalCreateAssigneeSummary() {
+  const countEl = document.getElementById('calCreateSelectedCount');
+  const chipsEl = document.getElementById('calCreateSelectedChips');
+  const ids = Array.from(calCreateDraftIds).map(Number).filter(n => Number.isInteger(n) && n > 0);
+
+  if (countEl) {
+    countEl.textContent = ids.length === 1 ? '1 ausgewählt' : `${ids.length} ausgewählt`;
+    countEl.classList.toggle('is-empty', ids.length === 0);
+  }
+  if (!chipsEl) return;
+  if (ids.length === 0) {
+    chipsEl.innerHTML = '';
+    chipsEl.classList.add('hidden');
+    return;
+  }
+  const empMap = getMitarbeiterMap();
+  chipsEl.classList.remove('hidden');
+  chipsEl.innerHTML = ids.slice(0, 8).map(id => {
+    const emp = empMap.get(id);
+    const label = emp ? `${emp.vorname} ${emp.nachname}` : getMitarbeiterName(id);
+    return `
+      <span class="cal-selected-chip">
+        <span>${escapeHtml(label)}</span>
+        <button type="button" class="cal-selected-chip-remove" data-onclick="removeCalCreateAssignee(${id})" aria-label="${escapeHtml(label)} entfernen">×</button>
+      </span>
+    `;
+  }).join('') + (ids.length > 8 ? `<span class="cal-selected-chip">+${ids.length - 8} weitere</span>` : '');
+}
+
+function removeCalCreateAssignee(empId) {
+  calCreateDraftIds.delete(Number(empId));
+  renderCalCreateAssigneeSummary();
+  renderCalCreateAssigneeList();
+}
+
+function selectAllVisibleCalAssignees() {
+  const matches = getFilteredCalCreateEmployees();
+  for (const m of matches) {
+    calCreateDraftIds.add(Number(m.id));
+  }
+  renderCalCreateAssigneeSummary();
+  renderCalCreateAssigneeList();
+}
+
+function clearCalAssignees() {
+  calCreateDraftIds.clear();
+  renderCalCreateAssigneeSummary();
   renderCalCreateAssigneeList();
 }
 
@@ -748,21 +854,14 @@ function toggleCalCreateDraft(empId, checked, checkboxEl) {
     row.classList.toggle('is-checked', checked);
     row.querySelector('.emp-avatar')?.classList.toggle('is-selected', checked);
   }
+  renderCalCreateAssigneeSummary();
 }
 
 function renderCalCreateAssigneeList() {
   const listEl = document.getElementById('calCreateAssigneeList');
   if (!listEl || !currentUser) return;
   const selfId = Number(currentUser.id);
-  const matches = allMitarbeiter.filter(m =>
-    matchesSearchTokens(calCreateSearch, `${m.vorname} ${m.nachname} ${m.email || ''} ${m.abteilung || ''}`)
-  );
-  matches.sort((a, b) => {
-    const aSelf = Number(a.id) === selfId ? 0 : 1;
-    const bSelf = Number(b.id) === selfId ? 0 : 1;
-    if (aSelf !== bSelf) return aSelf - bSelf;
-    return `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de');
-  });
+  const matches = getFilteredCalCreateEmployees();
 
   if (matches.length === 0) {
     listEl.innerHTML = `<div class="picker-empty">Keine Mitarbeiter gefunden.</div>`;

@@ -719,23 +719,26 @@
 
   <!-- Kalender: Neue-Aufgabe-Modal -->
   <div id="calCreateModal" class="cal-modal-backdrop hidden" data-onclick="closeCalCreateModal()">
-    <div class="cal-modal" data-onclick="event.stopPropagation()">
+    <div class="cal-modal cal-modal-wide" data-onclick="event.stopPropagation()">
       <div class="cal-modal-head">
-        <span class="cal-modal-title">Aufgabe im Kalender anlegen</span>
+        <div class="cal-modal-head-left">
+          <span class="cal-modal-title">Aufgabe im Kalender anlegen</span>
+          <span id="calCreateProjectBadge" class="cal-modal-project-badge hidden"></span>
+        </div>
         <button type="button" data-onclick="closeCalCreateModal()" class="cal-modal-close" aria-label="Schließen">×</button>
       </div>
       <form id="calCreateForm" data-onsubmit="handleCalCreateSubmit(event)" class="cal-modal-body space-y-3.5">
         <div>
-          <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
+          <label class="block text-xs font-semibold text-muted mb-1" for="calCreateTitle">Aufgabentitel *</label>
           <input id="calCreateTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
         </div>
         <div>
-          <label class="block text-xs font-semibold text-muted mb-1">Beschreibung</label>
+          <label class="block text-xs font-semibold text-muted mb-1" for="calCreateDesc">Beschreibung</label>
           <textarea id="calCreateDesc" rows="3" placeholder="Details oder Hinweise…" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm"></textarea>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs font-semibold text-muted mb-1">Priorität</label>
+            <label class="block text-xs font-semibold text-muted mb-1" for="calCreatePriority">Priorität</label>
             <select id="calCreatePriority" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
               <option value="mittel">Mittel</option>
               <option value="hoch">Hoch</option>
@@ -743,18 +746,33 @@
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-muted mb-1">Fällig bis *</label>
+            <label class="block text-xs font-semibold text-muted mb-1" for="calCreateDue">Fällig bis *</label>
             <input id="calCreateDue" type="date" required class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
           </div>
         </div>
-        <div id="calCreateAssigneeWrap" class="hidden">
-          <label class="block text-xs font-semibold text-muted mb-1">Zuweisen an</label>
-          <div class="picker-search-wrap" style="margin-bottom:6px;">
-            <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input id="calCreateSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onCalCreateSearchInput(this.value)" class="picker-search-input" />
+        <div id="calCreateAssigneeWrap" class="hidden cal-assignee-section">
+          <div class="cal-assignee-head">
+            <div class="cal-assignee-title-wrap">
+              <label class="text-xs font-semibold text-muted" for="calCreateSearch">Zuweisen an</label>
+              <span id="calCreateSelectedCount" class="cal-selected-badge">0 ausgewählt</span>
+            </div>
+            <div class="cal-assignee-actions">
+              <button type="button" data-onclick="selectAllVisibleCalAssignees()" class="assignee-action-link">Alle sichtbaren</button>
+              <span class="cal-action-sep" aria-hidden="true">·</span>
+              <button type="button" data-onclick="clearCalAssignees()" class="assignee-action-link">Auswahl leeren</button>
+            </div>
+          </div>
+          <div id="calCreateSelectedChips" class="cal-selected-chips hidden"></div>
+          <div class="cal-assignee-toolbar">
+            <select id="calCreateDeptSelect" data-onchange="onCalCreateDeptChange(this.value)" class="picker-dept-select hidden" aria-label="Abteilung filtern"></select>
+            <div class="picker-search-wrap flex-1">
+              <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input id="calCreateSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onCalCreateSearchInput(this.value)" class="picker-search-input" />
+              <button type="button" id="calCreateSearchClearBtn" data-onclick="clearCalCreateSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
+            </div>
           </div>
           <div id="calCreateAssigneeList" class="cal-create-assignee-list"></div>
         </div>
