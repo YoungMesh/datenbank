@@ -502,7 +502,10 @@ function renderCalendar() {
       </div>
     `;
 
-    
+        
+    const lanesHtml = lanes.length === 0
+      ? ''
+      : lanes.map(lane => `
           <div class="cal-lane-row cal-grid-cols">
             ${lane.map(seg => {
               const t = seg.task;
