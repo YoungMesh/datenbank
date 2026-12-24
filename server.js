@@ -1,7 +1,7 @@
 // ============================================================================
 // BECKER SOLINGEN – BACKEND API (Node.js + Express + PostgreSQL)
 // Gehärtete Version: Rollen-Schutz, XSS-Sanitizer, CORS, Rate-Limit, Header,
-//                    Gruppen-Zuweisung & privater Ticket-Chat
+//                    Gruppen-Zuweisung, Ticket-Chat & Ungelesen-Zähler
 // ============================================================================
 require('dotenv').config();
 const crypto = require('crypto');
@@ -427,9 +427,27 @@ function dispatchTaskEmailsAsync(targetIds, payload) {
   });
 }
 
-// Hilfsfunktion: Aufgaben-Zeilen mit gruppe_id, alle_empfaenger & chat_anzahl anreichern
-// (ohne die bestehende View v_aufgaben_uebersicht verändern zu müssen)
-async function enrichTasksWithMeta(rows) {
+// Hilfsfunktion: Lesestand eines Chats für einen Mitarbeiter speichern
+async function markChatReadUpTo(gruppeId, userId, lastMessageId) {
+  const uid = Number(userId);
+  const maxId = Number(lastMessageId);
+  if (!gruppeId || !Number.isInteger(uid) || uid <= 0 || !Number.isInteger(maxId) || maxId <= 0) {
+    return;
+  }
+
+  await pool.query(
+    `INSERT INTO aufgaben_chat_gelesen (gruppe_id, mitarbeiter_id, zuletzt_gelesen_id, aktualisiert_am)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (gruppe_id, mitarbeiter_id)
+     DO UPDATE SET
+       zuletzt_gelesen_id = GREATEST(aufgaben_chat_gelesen.zuletzt_gelesen_id, EXCLUDED.zuletzt_gelesen_id),
+       aktualisiert_am = NOW()`,
+    [String(gruppeId), uid, maxId]
+  );
+}
+
+// Hilfsfunktion: Aufgaben-Zeilen mit gruppe_id, alle_empfaenger, chat_anzahl & chat_ungelesen anreichern
+async function enrichTasksWithMeta(rows, viewerUserId) {
   if (!Array.isArray(rows) || rows.length === 0) return [];
 
   const taskIds = [...new Set(
@@ -452,7 +470,10 @@ async function enrichTasksWithMeta(rows) {
     rows.map(r => groupByTaskId.get(Number(r.id)) || `legacy-${Number(r.id)}`)
   )];
 
-  const [assigneesRes, chatCountRes] = await Promise.all([
+  const uid = Number(viewerUserId);
+  const hasViewer = Number.isInteger(uid) && uid > 0;
+
+  const [assigneesRes, chatCountRes, unreadCountRes] = await Promise.all([
     pool.query(
       `SELECT a.gruppe_id,
               a.zugewiesen_an_id AS id,
@@ -470,7 +491,21 @@ async function enrichTasksWithMeta(rows) {
        WHERE gruppe_id = ANY($1::text[])
        GROUP BY gruppe_id`,
       [uniqueGroupIds]
-    )
+    ),
+    hasViewer
+      ? pool.query(
+          `SELECT n.gruppe_id, COUNT(*)::int AS cnt
+           FROM aufgaben_nachrichten n
+           LEFT JOIN aufgaben_chat_gelesen g
+             ON g.gruppe_id = n.gruppe_id
+            AND g.mitarbeiter_id = $2
+           WHERE n.gruppe_id = ANY($1::text[])
+             AND n.sender_id <> $2
+             AND n.id > COALESCE(g.zuletzt_gelesen_id, 0)
+           GROUP BY n.gruppe_id`,
+          [uniqueGroupIds, uid]
+        )
+      : Promise.resolve({ rows: [] })
   ]);
 
   const assigneesByGroup = new Map();
@@ -490,6 +525,11 @@ async function enrichTasksWithMeta(rows) {
     chatCountByGroup.set(c.gruppe_id, Number(c.cnt) || 0);
   });
 
+  const unreadByGroup = new Map();
+  unreadCountRes.rows.forEach(u => {
+    unreadByGroup.set(u.gruppe_id, Number(u.cnt) || 0);
+  });
+
   return rows.map(row => {
     const idNum = Number(row.id);
     const gid = groupByTaskId.get(idNum) || `legacy-${idNum}`;
@@ -507,7 +547,8 @@ async function enrichTasksWithMeta(rows) {
       beschreibung: sanitizeRichHtml(row.beschreibung),
       gruppe_id: gid,
       alle_empfaenger: alleEmpfaenger,
-      chat_anzahl: chatCountByGroup.get(gid) || 0
+      chat_anzahl: chatCountByGroup.get(gid) || 0,
+      chat_ungelesen: unreadByGroup.get(gid) || 0
     };
   });
 }
@@ -632,7 +673,7 @@ async function initDatabase() {
       console.log('Datenbank-Tabellen sind bereits vorhanden.');
     }
 
-    // Sichere, wiederholbare Migration für Gruppen-Zuweisung & Ticket-Chat
+    // Sichere, wiederholbare Migration für Gruppen-Zuweisung, Ticket-Chat & Lesestand
     await pool.query(`ALTER TABLE aufgaben ADD COLUMN IF NOT EXISTS gruppe_id TEXT;`);
     await pool.query(`
       UPDATE aufgaben
@@ -653,7 +694,16 @@ async function initDatabase() {
       CREATE INDEX IF NOT EXISTS idx_aufgaben_nachrichten_gruppe
       ON aufgaben_nachrichten(gruppe_id, id);
     `);
-    console.log('Migration für gruppe_id & aufgaben_nachrichten ist aktuell.');
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS aufgaben_chat_gelesen (
+        gruppe_id TEXT NOT NULL,
+        mitarbeiter_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        zuletzt_gelesen_id INTEGER NOT NULL DEFAULT 0,
+        aktualisiert_am TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (gruppe_id, mitarbeiter_id)
+      );
+    `);
+    console.log('Migration für gruppe_id, aufgaben_nachrichten & aufgaben_chat_gelesen ist aktuell.');
   } catch (err) {
     console.error('Fehler bei der Datenbank-Initialisierung / Migration:', err.message);
   }
@@ -817,7 +867,7 @@ app.get('/api/abteilungen', async (req, res) => {
   }
 });
 
-// 5. AUFGABEN LADEN (Inkl. 24h-Ausblendung, Sanitization, alle_empfaenger & chat_anzahl)
+// 5. AUFGABEN LADEN (Inkl. 24h-Ausblendung, Sanitization, alle_empfaenger & chat_ungelesen)
 app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   try {
     let query = 'SELECT * FROM v_aufgaben_uebersicht';
@@ -837,7 +887,7 @@ app.get('/api/aufgaben', authMiddleware, async (req, res) => {
     query += ' ORDER BY erteilt_am DESC, id DESC';
 
     const result = await pool.query(query, params);
-    const enriched = await enrichTasksWithMeta(result.rows);
+    const enriched = await enrichTasksWithMeta(result.rows, req.user.id);
     res.json(enriched);
   } catch (err) {
     console.error(err);
@@ -906,7 +956,7 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
       'SELECT * FROM v_aufgaben_uebersicht WHERE id = ANY($1::int[]) ORDER BY id ASC',
       [createdIds]
     );
-    const enriched = await enrichTasksWithMeta(viewResult.rows);
+    const enriched = await enrichTasksWithMeta(viewResult.rows, req.user.id);
     res.status(201).json(enriched);
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch (_) {}
@@ -939,7 +989,7 @@ app.patch('/api/aufgaben/:id/status', authMiddleware, async (req, res) => {
     }
 
     const updated = await pool.query('SELECT * FROM v_aufgaben_uebersicht WHERE id = $1', [aufgabeId]);
-    const [enriched] = await enrichTasksWithMeta(updated.rows);
+    const [enriched] = await enrichTasksWithMeta(updated.rows, req.user.id);
     res.json(enriched);
   } catch (err) {
     console.error(err);
@@ -1057,7 +1107,7 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
       'SELECT * FROM v_aufgaben_uebersicht WHERE id = ANY($1::int[]) ORDER BY id ASC',
       [affectedIds]
     );
-    const enriched = await enrichTasksWithMeta(updated.rows);
+    const enriched = await enrichTasksWithMeta(updated.rows, req.user.id);
     res.json({
       tasks: enriched,
       transferred_to_id: transferredToId,
@@ -1098,12 +1148,20 @@ app.delete('/api/aufgaben/:id', authMiddleware, async (req, res) => {
 
     const deletedGroupId = result.rows[0]?.gruppe_id;
     if (deletedGroupId) {
-      await pool.query(
-        `DELETE FROM aufgaben_nachrichten
-         WHERE gruppe_id = $1
-           AND NOT EXISTS (SELECT 1 FROM aufgaben WHERE gruppe_id = $1)`,
-        [deletedGroupId]
-      );
+      await Promise.all([
+        pool.query(
+          `DELETE FROM aufgaben_nachrichten
+           WHERE gruppe_id = $1
+             AND NOT EXISTS (SELECT 1 FROM aufgaben WHERE gruppe_id = $1)`,
+          [deletedGroupId]
+        ),
+        pool.query(
+          `DELETE FROM aufgaben_chat_gelesen
+           WHERE gruppe_id = $1
+             AND NOT EXISTS (SELECT 1 FROM aufgaben WHERE gruppe_id = $1)`,
+          [deletedGroupId]
+        )
+      ]);
     }
 
     res.json({ success: true });
@@ -1140,10 +1198,16 @@ app.get('/api/aufgaben/:id/nachrichten', authMiddleware, async (req, res) => {
       [access.gruppeId]
     );
 
+    const maxMsgId = msgRes.rows.reduce((max, r) => Math.max(max, Number(r.id) || 0), 0);
+    if (maxMsgId > 0) {
+      await markChatReadUpTo(access.gruppeId, req.user.id, maxMsgId);
+    }
+
     res.json({
       gruppe_id: access.gruppeId,
       teilnehmer: access.teilnehmer,
-      nachrichten: msgRes.rows
+      nachrichten: msgRes.rows,
+      ungelesen: 0
     });
   } catch (err) {
     console.error(err);
@@ -1181,6 +1245,8 @@ app.post('/api/aufgaben/:id/nachrichten', authMiddleware, chatSendLimiter, async
     );
 
     const created = insertRes.rows[0];
+    await markChatReadUpTo(access.gruppeId, req.user.id, created.id);
+
     const senderRes = await pool.query(
       `SELECT (vorname || ' ' || nachname) AS sender_name, rolle AS sender_rolle
        FROM mitarbeiter
