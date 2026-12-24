@@ -502,9 +502,7 @@ function renderCalendar() {
       </div>
     `;
 
-    const lanesHtml = lanes.length === 0
-      ? `<div class="cal-empty-week">${calMode === 'month' ? '' : 'Keine Fristen in dieser Woche'}</div>`
-      : lanes.map(lane => `
+    
           <div class="cal-lane-row cal-grid-cols">
             ${lane.map(seg => {
               const t = seg.task;
