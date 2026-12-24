@@ -35,6 +35,8 @@ Keine Inline-Handler verwenden. `data-onclick="funktion(1, 'x')"` wird von `publ
 - Vorgesetzte sehen unter „Meine Aufgaben“ erledigte Aufgaben der letzten 30 Tage; der Filter „Erledigt“,
   der Kalender und die Mitarbeiter-Ansicht laden alle.
 - Änderungen an Aufgaben stehen in der Tabelle `aufgaben_verlauf`.
+- Projekte (`public/projekte.js`) bieten eine eigene Aufgaben- und Kalenderintegration sowie Projektchats.
+- Direktnachrichten (1:1-Mitarbeiterchat) und Projektchats (`public/chat.js`) unterstützen Dateiuploads bis 50 MB (`busboy`).
 
 ## Noch zu tun
 - Angaben in `public/impressum.html` und `public/datenschutz.html` eintragen.
