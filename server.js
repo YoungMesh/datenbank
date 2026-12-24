@@ -12,6 +12,7 @@ const cors = require('cors');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
+const Busboy = require('busboy');
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -37,6 +38,10 @@ if (REQUIRE_EMAIL_VERIFICATION && !MAIL_LINKS_ENABLED) {
 }
 const BLOCKED_PASSWORDS = new Set(['Becker2026!']); // stand früher öffentlich im Code
 const HISTORY_DAYS = 30;
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB pro Datei
+const UPLOAD_CHUNK_BYTES = 1024 * 1024;    // 1 MB Chunks in PostgreSQL
+const VALID_PROJEKT_COLORS = new Set(['#0071e3', '#248a52', '#9c6b2e', '#6e56cf', '#c9302c', '#0e7490', '#515154']);
+const VALID_PROJEKT_STATUS = new Set(['aktiv', 'abgeschlossen', 'archiviert']);
 
 const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -198,6 +203,13 @@ const chatSendLimiter = createRateLimiter({
   max: 40,
   keyFn: (req) => `chat:${req.user?.id || req.ip || 'unknown'}`,
   message: 'Zu viele Nachrichten in kurzer Zeit. Bitte einen Moment warten.'
+});
+
+const uploadLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyFn: (req) => `upload:${req.user?.id || req.ip || 'unknown'}`,
+  message: 'Zu viele Datei-Uploads in kurzer Zeit. Bitte später erneut versuchen.'
 });
 
 // Hilfsfunktionen: HTML-Escaping & strikter Allowlist-Sanitizer gegen Stored XSS
@@ -558,14 +570,27 @@ async function enrichTasksWithMeta(rows, viewerUserId) {
   if (taskIds.length === 0) return rows;
 
   const groupRes = await pool.query(
-    'SELECT id, gruppe_id FROM aufgaben WHERE id = ANY($1::int[])',
+    `SELECT a.id, a.gruppe_id, a.projekt_id, p.name AS projekt_name, p.farbe AS projekt_farbe
+     FROM aufgaben a
+     LEFT JOIN projekte p ON p.id = a.projekt_id
+     WHERE a.id = ANY($1::int[])`,
     [taskIds]
   );
 
   const groupByTaskId = new Map();
+  const projectByTaskId = new Map();
   groupRes.rows.forEach(r => {
     const idNum = Number(r.id);
     groupByTaskId.set(idNum, r.gruppe_id || `legacy-${idNum}`);
+    projectByTaskId.set(idNum, r.projekt_id ? {
+      projekt_id: Number(r.projekt_id),
+      projekt_name: r.projekt_name || null,
+      projekt_farbe: r.projekt_farbe || '#0071e3'
+    } : {
+      projekt_id: null,
+      projekt_name: null,
+      projekt_farbe: null
+    });
   });
 
   const uniqueGroupIds = [...new Set(
@@ -643,9 +668,15 @@ async function enrichTasksWithMeta(rows, viewerUserId) {
           name: String(row.empfaenger_name || ''),
           status: row.status || 'offen'
         }];
+    const projMeta = projectByTaskId.get(idNum) || {
+      projekt_id: null,
+      projekt_name: null,
+      projekt_farbe: null
+    };
 
     return {
       ...row,
+      ...projMeta,
       beschreibung: sanitizeRichHtml(row.beschreibung),
       gruppe_id: gid,
       alle_empfaenger: alleEmpfaenger,
@@ -742,6 +773,213 @@ async function getAuthorizedChatGroup(taskId, userId) {
   };
 }
 
+// Hilfsfunktionen: Dateinamen bereinigen & Download-Header sicher erzeugen
+function sanitizeFilename(rawName) {
+  const base = path.basename(String(rawName || 'datei').replace(/\\/g, '/'));
+  const cleaned = base
+    .replace(/[\0-\x1f\x7f<>:"/\\|?*]+/g, '_')
+    .replace(/^\.+/, '')
+    .trim();
+  if (!cleaned) return 'datei';
+  if (cleaned.length <= 180) return cleaned;
+  const ext = path.extname(cleaned).slice(0, 20);
+  const stem = cleaned.slice(0, 180 - ext.length);
+  return `${stem}${ext}`;
+}
+
+function buildContentDisposition(filename) {
+  const safe = sanitizeFilename(filename);
+  const asciiFallback = safe.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const encoded = encodeURIComponent(safe).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
+}
+
+function sanitizeMimeType(rawMime) {
+  const m = String(rawMime || '').split(';')[0].trim().toLowerCase();
+  if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(m)) {
+    return 'application/octet-stream';
+  }
+  // Aktiv ausführbare Typen niemals unverändert ausliefern
+  if (['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/javascript', 'application/javascript', 'text/xml', 'application/xml'].includes(m)) {
+    return 'application/octet-stream';
+  }
+  return m;
+}
+
+// Hilfsfunktion: Zugriffsprüfung für Projekte (Mitglieder + Vorgesetzte)
+async function getProjectAccess(projektId, user) {
+  const pid = Number(projektId);
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return { errorStatus: 400, error: 'Ungültige Projekt-ID' };
+  }
+  const projRes = await pool.query(
+    `SELECT p.*, (m.vorname || ' ' || m.nachname) AS erstellt_von_name
+     FROM projekte p
+     LEFT JOIN mitarbeiter m ON m.id = p.erstellt_von
+     WHERE p.id = $1`,
+    [pid]
+  );
+  if (projRes.rowCount === 0) {
+    return { errorStatus: 404, error: 'Projekt nicht gefunden' };
+  }
+  const projekt = projRes.rows[0];
+  const memRes = await pool.query(
+    'SELECT rolle FROM projekt_mitglieder WHERE projekt_id = $1 AND mitarbeiter_id = $2',
+    [pid, user.id]
+  );
+  const memberRole = memRes.rows[0]?.rolle || null;
+  const isBoss = user.rolle === 'vorgesetzter';
+  const isCreator = Number(projekt.erstellt_von) === Number(user.id);
+  const isLead = memberRole === 'leitung' || isCreator || isBoss;
+
+  if (!isBoss && !memberRole && !isCreator) {
+    return { errorStatus: 403, error: 'Kein Zugriff auf dieses Projekt' };
+  }
+  return { projekt, memberRole, isLead, isBoss };
+}
+
+async function markProjectChatReadUpTo(projektId, userId, lastMessageId) {
+  const pid = Number(projektId);
+  const uid = Number(userId);
+  const maxId = Number(lastMessageId);
+  if (!Number.isInteger(pid) || pid <= 0 || !Number.isInteger(uid) || uid <= 0 || !Number.isInteger(maxId) || maxId <= 0) {
+    return;
+  }
+  await pool.query(
+    `INSERT INTO projekt_chat_gelesen (projekt_id, mitarbeiter_id, zuletzt_gelesen_id, aktualisiert_am)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (projekt_id, mitarbeiter_id)
+     DO UPDATE SET
+       zuletzt_gelesen_id = GREATEST(projekt_chat_gelesen.zuletzt_gelesen_id, EXCLUDED.zuletzt_gelesen_id),
+       aktualisiert_am = NOW()`,
+    [pid, uid, maxId]
+  );
+}
+
+async function markDirectChatReadUpTo(leserId, partnerId, lastMessageId) {
+  const lid = Number(leserId);
+  const pid = Number(partnerId);
+  const maxId = Number(lastMessageId);
+  if (!Number.isInteger(lid) || lid <= 0 || !Number.isInteger(pid) || pid <= 0 || !Number.isInteger(maxId) || maxId <= 0) {
+    return;
+  }
+  await pool.query(
+    `INSERT INTO direkt_chat_gelesen (leser_id, partner_id, zuletzt_gelesen_id, aktualisiert_am)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (leser_id, partner_id)
+     DO UPDATE SET
+       zuletzt_gelesen_id = GREATEST(direkt_chat_gelesen.zuletzt_gelesen_id, EXCLUDED.zuletzt_gelesen_id),
+       aktualisiert_am = NOW()`,
+    [lid, pid, maxId]
+  );
+}
+
+async function enrichProjects(rows, user) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const projectIds = rows.map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0);
+  if (projectIds.length === 0) return [];
+
+  const [membersRes, taskStatsRes, fileStatsRes, chatStatsRes, unreadRes] = await Promise.all([
+    pool.query(
+      `SELECT pm.projekt_id,
+              pm.mitarbeiter_id AS id,
+              pm.rolle AS projekt_rolle,
+              m.vorname,
+              m.nachname,
+              (m.vorname || ' ' || m.nachname) AS name,
+              m.rolle,
+              a.name AS abteilung
+       FROM projekt_mitglieder pm
+       JOIN mitarbeiter m ON m.id = pm.mitarbeiter_id
+       LEFT JOIN abteilungen a ON a.id = m.abteilung_id
+       WHERE pm.projekt_id = ANY($1::int[])
+       ORDER BY (pm.rolle = 'leitung') DESC, m.nachname ASC, m.vorname ASC`,
+      [projectIds]
+    ),
+    pool.query(
+      `SELECT projekt_id,
+              COUNT(*)::int AS gesamt,
+              COUNT(*) FILTER (WHERE status <> 'erledigt')::int AS offen,
+              COUNT(*) FILTER (WHERE status = 'erledigt')::int AS erledigt
+       FROM aufgaben
+       WHERE projekt_id = ANY($1::int[])
+       GROUP BY projekt_id`,
+      [projectIds]
+    ),
+    pool.query(
+      `SELECT projekt_id, COUNT(*)::int AS cnt, COALESCE(SUM(groesse_bytes), 0)::bigint AS bytes
+       FROM projekt_dateien
+       WHERE projekt_id = ANY($1::int[])
+       GROUP BY projekt_id`,
+      [projectIds]
+    ),
+    pool.query(
+      `SELECT projekt_id, COUNT(*)::int AS cnt
+       FROM projekt_nachrichten
+       WHERE projekt_id = ANY($1::int[])
+       GROUP BY projekt_id`,
+      [projectIds]
+    ),
+    pool.query(
+      `SELECT n.projekt_id, COUNT(*)::int AS cnt
+       FROM projekt_nachrichten n
+       LEFT JOIN projekt_chat_gelesen g
+         ON g.projekt_id = n.projekt_id
+        AND g.mitarbeiter_id = $2
+       WHERE n.projekt_id = ANY($1::int[])
+         AND n.sender_id <> $2
+         AND n.id > COALESCE(g.zuletzt_gelesen_id, 0)
+       GROUP BY n.projekt_id`,
+      [projectIds, user.id]
+    )
+  ]);
+
+  const membersByProj = new Map();
+  membersRes.rows.forEach(m => {
+    const pid = Number(m.projekt_id);
+    if (!membersByProj.has(pid)) membersByProj.set(pid, []);
+    membersByProj.get(pid).push({
+      id: Number(m.id),
+      vorname: m.vorname,
+      nachname: m.nachname,
+      name: m.name,
+      rolle: m.rolle,
+      projekt_rolle: m.projekt_rolle,
+      abteilung: m.abteilung || ''
+    });
+  });
+
+  const taskStatsByProj = new Map(taskStatsRes.rows.map(r => [Number(r.projekt_id), r]));
+  const fileStatsByProj = new Map(fileStatsRes.rows.map(r => [Number(r.projekt_id), r]));
+  const chatStatsByProj = new Map(chatStatsRes.rows.map(r => [Number(r.projekt_id), Number(r.cnt) || 0]));
+  const unreadByProj = new Map(unreadRes.rows.map(r => [Number(r.projekt_id), Number(r.cnt) || 0]));
+
+  return rows.map(row => {
+    const pid = Number(row.id);
+    const members = membersByProj.get(pid) || [];
+    const ts = taskStatsByProj.get(pid) || { gesamt: 0, offen: 0, erledigt: 0 };
+    const fsStats = fileStatsByProj.get(pid) || { cnt: 0, bytes: 0 };
+    const isCreator = Number(row.erstellt_von) === Number(user.id);
+    const myMembership = members.find(m => m.id === Number(user.id));
+    const canManage = user.rolle === 'vorgesetzter' || isCreator || myMembership?.projekt_rolle === 'leitung';
+
+    return {
+      ...row,
+      id: pid,
+      erstellt_von: Number(row.erstellt_von),
+      mitglieder: members,
+      aufgaben_gesamt: Number(ts.gesamt) || 0,
+      aufgaben_offen: Number(ts.offen) || 0,
+      aufgaben_erledigt: Number(ts.erledigt) || 0,
+      dateien_anzahl: Number(fsStats.cnt) || 0,
+      dateien_bytes: Number(fsStats.bytes) || 0,
+      chat_anzahl: chatStatsByProj.get(pid) || 0,
+      chat_ungelesen: unreadByProj.get(pid) || 0,
+      kann_verwalten: canManage
+    };
+  });
+}
+
 // Automatisches Initialisieren der Tabellen & Migrationen beim Serverstart
 async function initDatabase() {
   dummyPasswordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
@@ -818,6 +1056,102 @@ async function initDatabase() {
     `);
     // Protokolleinträge dürfen beim Löschen einer Aufgabe nicht mitgelöscht werden
     await pool.query(`ALTER TABLE aufgaben_verlauf DROP CONSTRAINT IF EXISTS aufgaben_verlauf_aufgabe_id_fkey;`);
+
+    // Projekte, Projekt-Mitglieder, Projekt-Chat, Dateiaustausch (bis 50 MB in Chunks) & Direkt-Chats
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS projekte (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(160) NOT NULL,
+        beschreibung TEXT,
+        farbe VARCHAR(20) NOT NULL DEFAULT '#0071e3',
+        status VARCHAR(20) NOT NULL DEFAULT 'aktiv'
+          CHECK (status IN ('aktiv', 'abgeschlossen', 'archiviert')),
+        erstellt_von INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE RESTRICT,
+        erstellt_am TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        aktualisiert_am TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS projekt_mitglieder (
+        projekt_id INTEGER NOT NULL REFERENCES projekte(id) ON DELETE CASCADE,
+        mitarbeiter_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        rolle VARCHAR(20) NOT NULL DEFAULT 'mitglied'
+          CHECK (rolle IN ('leitung', 'mitglied')),
+        hinzugefuegt_am TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (projekt_id, mitarbeiter_id)
+      );
+    `);
+    await pool.query(`ALTER TABLE aufgaben ADD COLUMN IF NOT EXISTS projekt_id INTEGER REFERENCES projekte(id) ON DELETE SET NULL;`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_aufgaben_projekt_id ON aufgaben(projekt_id);`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS projekt_nachrichten (
+        id SERIAL PRIMARY KEY,
+        projekt_id INTEGER NOT NULL REFERENCES projekte(id) ON DELETE CASCADE,
+        sender_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        text TEXT NOT NULL DEFAULT '',
+        erstellt_am TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_projekt_nachrichten_projekt ON projekt_nachrichten(projekt_id, id);`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS projekt_chat_gelesen (
+        projekt_id INTEGER NOT NULL REFERENCES projekte(id) ON DELETE CASCADE,
+        mitarbeiter_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        zuletzt_gelesen_id INTEGER NOT NULL DEFAULT 0,
+        aktualisiert_am TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (projekt_id, mitarbeiter_id)
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS projekt_dateien (
+        id SERIAL PRIMARY KEY,
+        projekt_id INTEGER NOT NULL REFERENCES projekte(id) ON DELETE CASCADE,
+        nachricht_id INTEGER REFERENCES projekt_nachrichten(id) ON DELETE CASCADE,
+        hochgeladen_von INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE RESTRICT,
+        dateiname VARCHAR(255) NOT NULL,
+        mime_type VARCHAR(150) NOT NULL DEFAULT 'application/octet-stream',
+        groesse_bytes BIGINT NOT NULL,
+        erstellt_am TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_projekt_dateien_projekt ON projekt_dateien(projekt_id, id DESC);`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_projekt_dateien_nachricht ON projekt_dateien(nachricht_id);`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS projekt_datei_chunks (
+        datei_id INTEGER NOT NULL REFERENCES projekt_dateien(id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        daten BYTEA NOT NULL,
+        PRIMARY KEY (datei_id, chunk_index)
+      );
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS direkt_nachrichten (
+        id SERIAL PRIMARY KEY,
+        sender_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        empfaenger_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        erstellt_am TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CHECK (sender_id <> empfaenger_id)
+      );
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_direkt_nachrichten_pair
+      ON direkt_nachrichten (LEAST(sender_id, empfaenger_id), GREATEST(sender_id, empfaenger_id), id);
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_direkt_nachrichten_empfaenger
+      ON direkt_nachrichten (empfaenger_id, sender_id, id);
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS direkt_chat_gelesen (
+        leser_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        partner_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        zuletzt_gelesen_id INTEGER NOT NULL DEFAULT 0,
+        aktualisiert_am TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (leser_id, partner_id)
+      );
+    `);
+
     console.log('Datenbank-Migrationen sind aktuell.');
 
     const users = await pool.query('SELECT email, passwort_hash FROM mitarbeiter WHERE aktiv = TRUE');
@@ -1144,7 +1478,25 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
   const faellig_am = typeof req.body?.faellig_am === 'string' && req.body.faellig_am.trim()
     ? req.body.faellig_am.trim()
     : null;
-  const { zugewiesen_an_id, zugewiesen_an_ids } = req.body || {};
+  const { zugewiesen_an_id, zugewiesen_an_ids, projekt_id: rawProjektId } = req.body || {};
+
+  let projektId = null;
+  if (rawProjektId !== undefined && rawProjektId !== null && rawProjektId !== '') {
+    const parsedProjekt = Number(rawProjektId);
+    if (!Number.isInteger(parsedProjekt) || parsedProjekt <= 0) {
+      return res.status(400).json({ error: 'Ungültige Projekt-ID' });
+    }
+    try {
+      const access = await getProjectAccess(parsedProjekt, req.user);
+      if (access.errorStatus) {
+        return res.status(access.errorStatus).json({ error: access.error });
+      }
+      projektId = parsedProjekt;
+    } catch (err) {
+      console.error(err);
+      return res.status(500).json({ error: 'Projektzugriff konnte nicht geprüft werden' });
+    }
+  }
 
   if (faellig_am) {
     const d = new Date(`${faellig_am}T00:00:00Z`);
@@ -1179,10 +1531,10 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
 
     for (const empId of zielIds) {
       const insert = await client.query(
-        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am, gruppe_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am, gruppe_id, projekt_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING id`,
-        [titel, beschreibung, prioritaet, empId, req.user.id, faellig_am, gruppeId]
+        [titel, beschreibung, prioritaet, empId, req.user.id, faellig_am, gruppeId, projektId]
       );
       createdIds.push(insert.rows[0].id);
       await logVerlauf(client, insert.rows[0].id, req.user.id, 'ERSTELLT', null, titel);
@@ -1275,7 +1627,7 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
     await client.query('BEGIN');
 
     const existingRes = await client.query(
-      `SELECT id, titel, beschreibung, prioritaet, faellig_am, zugewiesen_an_id, gruppe_id
+      `SELECT id, titel, beschreibung, prioritaet, faellig_am, zugewiesen_an_id, gruppe_id, projekt_id
        FROM aufgaben
        WHERE id = $1`,
       [aufgabeId]
@@ -1336,10 +1688,10 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
       }
 
       const insert = await client.query(
-        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am, gruppe_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        `INSERT INTO aufgaben (titel, beschreibung, prioritaet, zugewiesen_an_id, erteilt_von_id, faellig_am, gruppe_id, projekt_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING id`,
-        [aufgabe.titel, cleanBeschreibung, aufgabe.prioritaet, empId, req.user.id, aufgabe.faellig_am, gruppeId]
+        [aufgabe.titel, cleanBeschreibung, aufgabe.prioritaet, empId, req.user.id, aufgabe.faellig_am, gruppeId, aufgabe.projekt_id || null]
       );
       affectedIds.push(insert.rows[0].id);
       createdForIds.push(empId);
@@ -1515,6 +1867,1060 @@ app.post('/api/aufgaben/:id/nachrichten', authMiddleware, chatSendLimiter, async
       ...created,
       sender_name: senderRes.rows[0]?.sender_name || req.user.name || 'Mitarbeiter',
       sender_rolle: senderRes.rows[0]?.sender_rolle || req.user.rolle
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Nachricht konnte nicht gesendet werden' });
+  }
+});
+
+// 10. KONTAKTE (minimaler Mitarbeiter-Verzeichnis-Endpunkt für Direkt-Chats & Projekte)
+app.get('/api/kontakte', authMiddleware, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT m.id, m.vorname, m.nachname, m.rolle, a.name AS abteilung
+       FROM mitarbeiter m
+       LEFT JOIN abteilungen a ON m.abteilung_id = a.id
+       WHERE m.aktiv = TRUE
+       ORDER BY m.nachname ASC, m.vorname ASC`
+    );
+    res.json(result.rows.map(r => ({
+      id: Number(r.id),
+      vorname: r.vorname,
+      nachname: r.nachname,
+      rolle: r.rolle,
+      abteilung: r.abteilung || ''
+    })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Kontakte konnten nicht geladen werden' });
+  }
+});
+
+// 10b. UNGELESENE CHAT-NACHRICHTEN (Projekte + Direkt-Chats)
+app.get('/api/chat/ungelesen', authMiddleware, async (req, res) => {
+  try {
+    const isBoss = req.user.rolle === 'vorgesetzter';
+    const [projRes, dmRes] = await Promise.all([
+      pool.query(
+        `SELECT n.projekt_id, COUNT(*)::int AS cnt
+         FROM projekt_nachrichten n
+         JOIN projekte p ON p.id = n.projekt_id
+         LEFT JOIN projekt_mitglieder pm
+           ON pm.projekt_id = n.projekt_id
+          AND pm.mitarbeiter_id = $1
+         LEFT JOIN projekt_chat_gelesen g
+           ON g.projekt_id = n.projekt_id
+          AND g.mitarbeiter_id = $1
+         WHERE ($2::boolean = TRUE OR pm.mitarbeiter_id IS NOT NULL OR p.erstellt_von = $1)
+           AND n.sender_id <> $1
+           AND n.id > COALESCE(g.zuletzt_gelesen_id, 0)
+         GROUP BY n.projekt_id`,
+        [req.user.id, isBoss]
+      ),
+      pool.query(
+        `SELECT n.sender_id AS partner_id, COUNT(*)::int AS cnt
+         FROM direkt_nachrichten n
+         LEFT JOIN direkt_chat_gelesen g
+           ON g.leser_id = $1
+          AND g.partner_id = n.sender_id
+         WHERE n.empfaenger_id = $1
+           AND n.id > COALESCE(g.zuletzt_gelesen_id, 0)
+         GROUP BY n.sender_id`,
+        [req.user.id]
+      )
+    ]);
+
+    const projekteById = {};
+    let projekteTotal = 0;
+    projRes.rows.forEach(r => {
+      const cnt = Number(r.cnt) || 0;
+      projekteById[Number(r.projekt_id)] = cnt;
+      projekteTotal += cnt;
+    });
+
+    const direktByPartner = {};
+    let direktTotal = 0;
+    dmRes.rows.forEach(r => {
+      const cnt = Number(r.cnt) || 0;
+      direktByPartner[Number(r.partner_id)] = cnt;
+      direktTotal += cnt;
+    });
+
+    res.json({
+      projekte_ungelesen: projekteTotal,
+      projekte_by_id: projekteById,
+      direkt_ungelesen: direktTotal,
+      direkt_by_partner: direktByPartner
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Ungelesene Nachrichten konnten nicht geladen werden' });
+  }
+});
+
+// 11. PROJEKTE (CRUD, Mitglieder & Projekt-Aufgaben)
+app.get('/api/projekte', authMiddleware, async (req, res) => {
+  try {
+    const isBoss = req.user.rolle === 'vorgesetzter';
+    const result = await pool.query(
+      `SELECT p.*, (m.vorname || ' ' || m.nachname) AS erstellt_von_name
+       FROM projekte p
+       LEFT JOIN mitarbeiter m ON m.id = p.erstellt_von
+       WHERE ($2::boolean = TRUE
+         OR p.erstellt_von = $1
+         OR EXISTS (
+           SELECT 1 FROM projekt_mitglieder pm
+           WHERE pm.projekt_id = p.id AND pm.mitarbeiter_id = $1
+         ))
+       ORDER BY (p.status = 'archiviert') ASC, (p.status = 'abgeschlossen') ASC, p.aktualisiert_am DESC, p.id DESC`,
+      [req.user.id, isBoss]
+    );
+    const enriched = await enrichProjects(result.rows, req.user);
+    res.json(enriched);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Projekte konnten nicht geladen werden' });
+  }
+});
+
+app.post('/api/projekte', authMiddleware, async (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const rawDesc = typeof req.body?.beschreibung === 'string' ? req.body.beschreibung.replace(/\0/g, '').trim() : '';
+  const beschreibung = rawDesc ? rawDesc.slice(0, 4000) : null;
+  const rawFarbe = typeof req.body?.farbe === 'string' ? req.body.farbe.trim() : '#0071e3';
+  const farbe = VALID_PROJEKT_COLORS.has(rawFarbe) ? rawFarbe : '#0071e3';
+  const rawMembers = Array.isArray(req.body?.mitglieder_ids) ? req.body.mitglieder_ids : [];
+  const memberIds = [...new Set(rawMembers.map(Number).filter(n => Number.isInteger(n) && n > 0 && n !== Number(req.user.id)))];
+
+  if (!name) {
+    return res.status(400).json({ error: 'Bitte einen Projektnamen eingeben' });
+  }
+  if (name.length > 160) {
+    return res.status(400).json({ error: 'Der Projektname darf maximal 160 Zeichen lang sein' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const validMemberIds = [];
+    if (memberIds.length > 0) {
+      const checkRes = await client.query(
+        'SELECT id FROM mitarbeiter WHERE id = ANY($1::int[]) AND aktiv = TRUE',
+        [memberIds]
+      );
+      checkRes.rows.forEach(r => validMemberIds.push(Number(r.id)));
+    }
+
+    const insertRes = await client.query(
+      `INSERT INTO projekte (name, beschreibung, farbe, erstellt_von)
+       VALUES ($1, $2, $3, $4)
+       RETURNING *`,
+      [name, beschreibung, farbe, req.user.id]
+    );
+    const created = insertRes.rows[0];
+
+    await client.query(
+      `INSERT INTO projekt_mitglieder (projekt_id, mitarbeiter_id, rolle)
+       VALUES ($1, $2, 'leitung')`,
+      [created.id, req.user.id]
+    );
+
+    for (const mid of validMemberIds) {
+      await client.query(
+        `INSERT INTO projekt_mitglieder (projekt_id, mitarbeiter_id, rolle)
+         VALUES ($1, $2, 'mitglied')
+         ON CONFLICT (projekt_id, mitarbeiter_id) DO NOTHING`,
+        [created.id, mid]
+      );
+    }
+
+    await client.query('COMMIT');
+
+    const fullRes = await pool.query(
+      `SELECT p.*, (m.vorname || ' ' || m.nachname) AS erstellt_von_name
+       FROM projekte p
+       LEFT JOIN mitarbeiter m ON m.id = p.erstellt_von
+       WHERE p.id = $1`,
+      [created.id]
+    );
+    const [enriched] = await enrichProjects(fullRes.rows, req.user);
+    res.status(201).json(enriched);
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    console.error(err);
+    res.status(500).json({ error: 'Projekt konnte nicht erstellt werden' });
+  } finally {
+    client.release();
+  }
+});
+
+app.get('/api/projekte/:id', authMiddleware, async (req, res) => {
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+    const [enriched] = await enrichProjects([access.projekt], req.user);
+    res.json(enriched);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Projekt konnte nicht geladen werden' });
+  }
+});
+
+app.patch('/api/projekte/:id', authMiddleware, async (req, res) => {
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+    if (!access.isLead) {
+      return res.status(403).json({ error: 'Nur Projektleitung oder Vorgesetzte dürfen das Projekt bearbeiten' });
+    }
+
+    const name = req.body?.name !== undefined ? String(req.body.name || '').trim() : access.projekt.name;
+    if (!name || name.length > 160) {
+      return res.status(400).json({ error: 'Projektname muss zwischen 1 und 160 Zeichen lang sein' });
+    }
+    const beschreibung = req.body?.beschreibung !== undefined
+      ? (String(req.body.beschreibung || '').replace(/\0/g, '').trim().slice(0, 4000) || null)
+      : access.projekt.beschreibung;
+    const rawFarbe = req.body?.farbe !== undefined ? String(req.body.farbe || '').trim() : access.projekt.farbe;
+    const farbe = VALID_PROJEKT_COLORS.has(rawFarbe) ? rawFarbe : access.projekt.farbe;
+    const rawStatus = req.body?.status !== undefined ? String(req.body.status || '').trim() : access.projekt.status;
+    if (!VALID_PROJEKT_STATUS.has(rawStatus)) {
+      return res.status(400).json({ error: 'Ungültiger Projektstatus' });
+    }
+
+    const upd = await pool.query(
+      `UPDATE projekte
+       SET name = $1, beschreibung = $2, farbe = $3, status = $4, aktualisiert_am = NOW()
+       WHERE id = $5
+       RETURNING *`,
+      [name, beschreibung, farbe, rawStatus, access.projekt.id]
+    );
+    const [enriched] = await enrichProjects([{ ...upd.rows[0], erstellt_von_name: access.projekt.erstellt_von_name }], req.user);
+    res.json(enriched);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Projekt konnte nicht aktualisiert werden' });
+  }
+});
+
+app.delete('/api/projekte/:id', authMiddleware, async (req, res) => {
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+    if (!access.isLead) {
+      return res.status(403).json({ error: 'Nur Projektleitung oder Vorgesetzte dürfen das Projekt löschen' });
+    }
+
+    await pool.query('DELETE FROM projekte WHERE id = $1', [access.projekt.id]);
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Projekt konnte nicht gelöscht werden' });
+  }
+});
+
+app.post('/api/projekte/:id/mitglieder', authMiddleware, async (req, res) => {
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+    if (!access.isLead) {
+      return res.status(403).json({ error: 'Nur Projektleitung oder Vorgesetzte dürfen Mitglieder hinzufügen' });
+    }
+
+    const rawIds = Array.isArray(req.body?.mitarbeiter_ids)
+      ? req.body.mitarbeiter_ids
+      : (req.body?.mitarbeiter_id ? [req.body.mitarbeiter_id] : []);
+    const ids = [...new Set(rawIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+    if (ids.length === 0) {
+      return res.status(400).json({ error: 'Bitte mindestens einen Mitarbeiter auswählen' });
+    }
+
+    const validRes = await pool.query(
+      'SELECT id FROM mitarbeiter WHERE id = ANY($1::int[]) AND aktiv = TRUE',
+      [ids]
+    );
+    for (const r of validRes.rows) {
+      await pool.query(
+        `INSERT INTO projekt_mitglieder (projekt_id, mitarbeiter_id, rolle)
+         VALUES ($1, $2, 'mitglied')
+         ON CONFLICT (projekt_id, mitarbeiter_id) DO NOTHING`,
+        [access.projekt.id, r.id]
+      );
+    }
+    await pool.query('UPDATE projekte SET aktualisiert_am = NOW() WHERE id = $1', [access.projekt.id]);
+    const [enriched] = await enrichProjects([access.projekt], req.user);
+    res.json(enriched);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Mitglieder konnten nicht hinzugefügt werden' });
+  }
+});
+
+app.delete('/api/projekte/:id/mitglieder/:mitarbeiterId', authMiddleware, async (req, res) => {
+  const targetId = Number(req.params.mitarbeiterId);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Mitarbeiter-ID' });
+  }
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+    const isSelf = targetId === Number(req.user.id);
+    if (!access.isLead && !isSelf) {
+      return res.status(403).json({ error: 'Keine Berechtigung zum Entfernen dieses Mitglieds' });
+    }
+    if (targetId === Number(access.projekt.erstellt_von) && !access.isBoss) {
+      return res.status(400).json({ error: 'Die Projekterstellung kann nicht entfernt werden' });
+    }
+
+    await pool.query(
+      'DELETE FROM projekt_mitglieder WHERE projekt_id = $1 AND mitarbeiter_id = $2',
+      [access.projekt.id, targetId]
+    );
+    await pool.query('UPDATE projekte SET aktualisiert_am = NOW() WHERE id = $1', [access.projekt.id]);
+    const [enriched] = await enrichProjects([access.projekt], req.user);
+    res.json(enriched);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Mitglied konnte nicht entfernt werden' });
+  }
+});
+
+app.get('/api/projekte/:id/aufgaben', authMiddleware, async (req, res) => {
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+    const result = await pool.query(
+      `SELECT v.*
+       FROM v_aufgaben_uebersicht v
+       JOIN aufgaben a ON a.id = v.id
+       WHERE a.projekt_id = $1
+       ORDER BY v.erteilt_am DESC, v.id DESC`,
+      [access.projekt.id]
+    );
+    const enriched = await enrichTasksWithMeta(result.rows, req.user.id);
+    res.json(enriched);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Projektaufgaben konnten nicht geladen werden' });
+  }
+});
+
+// 12. PROJEKT-CHAT & DATEIAUSTAUSCH (BIS MAX. 50 MB)
+app.get('/api/projekte/:id/nachrichten', authMiddleware, async (req, res) => {
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+
+    const [msgRes, filesRes] = await Promise.all([
+      pool.query(
+        `SELECT n.id,
+                n.projekt_id,
+                n.sender_id,
+                (m.vorname || ' ' || m.nachname) AS sender_name,
+                m.rolle AS sender_rolle,
+                n.text,
+                n.erstellt_am
+         FROM projekt_nachrichten n
+         JOIN mitarbeiter m ON m.id = n.sender_id
+         WHERE n.projekt_id = $1
+         ORDER BY n.id ASC`,
+        [access.projekt.id]
+      ),
+      pool.query(
+        `SELECT d.id,
+                d.projekt_id,
+                d.nachricht_id,
+                d.hochgeladen_von,
+                (m.vorname || ' ' || m.nachname) AS hochgeladen_von_name,
+                d.dateiname,
+                d.mime_type,
+                d.groesse_bytes,
+                d.erstellt_am
+         FROM projekt_dateien d
+         JOIN mitarbeiter m ON m.id = d.hochgeladen_von
+         WHERE d.projekt_id = $1
+         ORDER BY d.id ASC`,
+        [access.projekt.id]
+      )
+    ]);
+
+    const filesByMsg = new Map();
+    filesRes.rows.forEach(f => {
+      const mid = Number(f.nachricht_id);
+      if (!filesByMsg.has(mid)) filesByMsg.set(mid, []);
+      filesByMsg.get(mid).push({
+        ...f,
+        id: Number(f.id),
+        projekt_id: Number(f.projekt_id),
+        nachricht_id: mid || null,
+        hochgeladen_von: Number(f.hochgeladen_von),
+        groesse_bytes: Number(f.groesse_bytes) || 0,
+        kann_loeschen: access.isLead || Number(f.hochgeladen_von) === Number(req.user.id)
+      });
+    });
+
+    const nachrichten = msgRes.rows.map(msg => ({
+      ...msg,
+      id: Number(msg.id),
+      projekt_id: Number(msg.projekt_id),
+      sender_id: Number(msg.sender_id),
+      dateien: filesByMsg.get(Number(msg.id)) || []
+    }));
+
+    const maxMsgId = nachrichten.reduce((max, r) => Math.max(max, r.id || 0), 0);
+    if (maxMsgId > 0) {
+      await markProjectChatReadUpTo(access.projekt.id, req.user.id, maxMsgId);
+    }
+
+    res.json({
+      projekt_id: access.projekt.id,
+      nachrichten,
+      dateien_anzahl: filesRes.rowCount,
+      ungelesen: 0
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Projekt-Chat konnte nicht geladen werden' });
+  }
+});
+
+app.post('/api/projekte/:id/nachrichten', authMiddleware, chatSendLimiter, async (req, res) => {
+  const cleanText = typeof req.body?.text === 'string'
+    ? req.body.text.replace(/\0/g, '').trim()
+    : '';
+  if (!cleanText) {
+    return res.status(400).json({ error: 'Bitte eine Nachricht eingeben' });
+  }
+  if (cleanText.length > 4000) {
+    return res.status(400).json({ error: 'Nachricht darf maximal 4.000 Zeichen lang sein' });
+  }
+
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+
+    const insertRes = await pool.query(
+      `INSERT INTO projekt_nachrichten (projekt_id, sender_id, text)
+       VALUES ($1, $2, $3)
+       RETURNING id, projekt_id, sender_id, text, erstellt_am`,
+      [access.projekt.id, req.user.id, cleanText]
+    );
+    const created = insertRes.rows[0];
+    await Promise.all([
+      markProjectChatReadUpTo(access.projekt.id, req.user.id, created.id),
+      pool.query('UPDATE projekte SET aktualisiert_am = NOW() WHERE id = $1', [access.projekt.id])
+    ]);
+
+    res.status(201).json({
+      ...created,
+      id: Number(created.id),
+      projekt_id: Number(created.projekt_id),
+      sender_id: Number(created.sender_id),
+      sender_name: req.user.name,
+      sender_rolle: req.user.rolle,
+      dateien: []
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Nachricht konnte nicht gesendet werden' });
+  }
+});
+
+app.get('/api/projekte/:id/dateien', authMiddleware, async (req, res) => {
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+    const filesRes = await pool.query(
+      `SELECT d.id,
+              d.projekt_id,
+              d.nachricht_id,
+              d.hochgeladen_von,
+              (m.vorname || ' ' || m.nachname) AS hochgeladen_von_name,
+              d.dateiname,
+              d.mime_type,
+              d.groesse_bytes,
+              d.erstellt_am
+       FROM projekt_dateien d
+       JOIN mitarbeiter m ON m.id = d.hochgeladen_von
+       WHERE d.projekt_id = $1
+       ORDER BY d.id DESC`,
+      [access.projekt.id]
+    );
+    res.json(filesRes.rows.map(f => ({
+      ...f,
+      id: Number(f.id),
+      projekt_id: Number(f.projekt_id),
+      nachricht_id: f.nachricht_id ? Number(f.nachricht_id) : null,
+      hochgeladen_von: Number(f.hochgeladen_von),
+      groesse_bytes: Number(f.groesse_bytes) || 0,
+      kann_loeschen: access.isLead || Number(f.hochgeladen_von) === Number(req.user.id)
+    })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Dateien konnten nicht geladen werden' });
+  }
+});
+
+// Streaming Multipart-Upload bis max. 50 MB direkt in PostgreSQL-Chunks (1 MB pro Chunk)
+app.post('/api/projekte/:id/dateien', authMiddleware, uploadLimiter, async (req, res) => {
+  let access;
+  try {
+    access = await getProjectAccess(req.params.id, req.user);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Projektzugriff konnte nicht geprüft werden' });
+  }
+  if (access.errorStatus) {
+    return res.status(access.errorStatus).json({ error: access.error });
+  }
+
+  const contentType = String(req.headers['content-type'] || '');
+  if (!contentType.toLowerCase().includes('multipart/form-data')) {
+    return res.status(400).json({ error: 'Dateien müssen als multipart/form-data gesendet werden' });
+  }
+
+  let busboy;
+  try {
+    busboy = Busboy({
+      headers: req.headers,
+      limits: {
+        fileSize: MAX_UPLOAD_BYTES,
+        files: 1,
+        fields: 5,
+        fieldSize: 8192
+      }
+    });
+  } catch (err) {
+    return res.status(400).json({ error: 'Ungültige Upload-Anfrage' });
+  }
+
+  const client = await pool.connect();
+  let txActive = false;
+  let released = false;
+  let responded = false;
+  let aborted = false;
+  let tooLarge = false;
+  let fileSeen = false;
+  let uploadError = null;
+  let commentText = '';
+  let fileMeta = null;
+  let totalBytes = 0;
+  let chunkIndex = 0;
+  let pendingBuffers = [];
+  let pendingBytes = 0;
+  let writeChain = Promise.resolve();
+
+  const releaseOnce = () => {
+    if (!released) {
+      released = true;
+      client.release();
+    }
+  };
+
+  const finishResponse = (status, body) => {
+    if (responded) return;
+    responded = true;
+    if (!res.headersSent) {
+      res.status(status).json(body);
+    }
+  };
+
+  const rollbackQuietly = async () => {
+    if (txActive) {
+      txActive = false;
+      try { await client.query('ROLLBACK'); } catch (_) {}
+    }
+  };
+
+  const flushChunkBuffer = async (forceAll = false) => {
+    if (!fileMeta || aborted || tooLarge || uploadError) return;
+    while (pendingBytes >= UPLOAD_CHUNK_BYTES || (forceAll && pendingBytes > 0)) {
+      const merged = Buffer.concat(pendingBuffers, pendingBytes);
+      const sliceSize = forceAll ? merged.length : UPLOAD_CHUNK_BYTES;
+      const toWrite = merged.subarray(0, sliceSize);
+      const remainder = merged.subarray(sliceSize);
+      pendingBuffers = remainder.length > 0 ? [remainder] : [];
+      pendingBytes = remainder.length;
+
+      const idx = chunkIndex++;
+      await client.query(
+        `INSERT INTO projekt_datei_chunks (datei_id, chunk_index, daten)
+         VALUES ($1, $2, $3)`,
+        [fileMeta.id, idx, toWrite]
+      );
+      if (forceAll) break;
+    }
+  };
+
+  try {
+    await client.query('BEGIN');
+    txActive = true;
+  } catch (err) {
+    releaseOnce();
+    console.error(err);
+    return finishResponse(500, { error: 'Datenbankfehler beim Starten des Uploads' });
+  }
+
+  const cleanupAbort = async () => {
+    if (aborted) return;
+    aborted = true;
+    try { await writeChain; } catch (_) {}
+    await rollbackQuietly();
+    releaseOnce();
+  };
+
+  const onReqAborted = () => {
+    if (!responded) {
+      cleanupAbort();
+    }
+  };
+  req.on('aborted', onReqAborted);
+  res.on('close', () => {
+    if (!res.writableEnded && !responded) {
+      cleanupAbort();
+    }
+  });
+
+  busboy.on('field', (name, val) => {
+    if (name === 'text' && typeof val === 'string') {
+      commentText = val.replace(/\0/g, '').trim().slice(0, 4000);
+    }
+  });
+
+  busboy.on('file', (fieldname, fileStream, info) => {
+    if (fileSeen || fieldname !== 'datei') {
+      fileStream.resume();
+      return;
+    }
+    fileSeen = true;
+
+    const safeName = sanitizeFilename(info?.filename || 'datei');
+    const safeMime = sanitizeMimeType(info?.mimeType || 'application/octet-stream');
+
+    // Placeholder-Datensatz in derselben Transaktion anlegen; wird bei Fehler/Abbruch zurückgerollt
+    const createPromise = client.query(
+      `INSERT INTO projekt_dateien (projekt_id, hochgeladen_von, dateiname, mime_type, groesse_bytes)
+       VALUES ($1, $2, $3, $4, 0)
+       RETURNING id, erstellt_am`,
+      [access.projekt.id, req.user.id, safeName, safeMime]
+    ).then(r => {
+      fileMeta = {
+        id: Number(r.rows[0].id),
+        dateiname: safeName,
+        mime_type: safeMime,
+        erstellt_am: r.rows[0].erstellt_am
+      };
+    });
+    writeChain = writeChain.then(() => createPromise).catch(err => {
+      uploadError = err;
+    });
+
+    fileStream.on('limit', () => {
+      tooLarge = true;
+      fileStream.resume();
+    });
+
+    fileStream.on('data', (chunk) => {
+      if (aborted || tooLarge || uploadError) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_UPLOAD_BYTES) {
+        tooLarge = true;
+        return;
+      }
+      pendingBuffers.push(chunk);
+      pendingBytes += chunk.length;
+
+      if (pendingBytes >= UPLOAD_CHUNK_BYTES) {
+        fileStream.pause();
+        writeChain = writeChain
+          .then(() => flushChunkBuffer(false))
+          .catch(err => { uploadError = err; })
+          .finally(() => {
+            if (!fileStream.destroyed) fileStream.resume();
+          });
+      }
+    });
+
+    fileStream.on('error', (err) => {
+      uploadError = err;
+    });
+  });
+
+  busboy.on('error', (err) => {
+    uploadError = err;
+  });
+
+  busboy.on('finish', async () => {
+    req.off('aborted', onReqAborted);
+    try {
+      await writeChain;
+
+      if (aborted) {
+        await rollbackQuietly();
+        return;
+      }
+      if (tooLarge) {
+        await rollbackQuietly();
+        return finishResponse(413, { error: 'Datei ist zu groß. Maximal 50 MB pro Datei erlaubt.' });
+      }
+      if (uploadError) {
+        await rollbackQuietly();
+        console.error('Upload-Fehler:', uploadError.message);
+        return finishResponse(500, { error: 'Datei-Upload fehlgeschlagen' });
+      }
+      if (!fileSeen || !fileMeta || totalBytes === 0) {
+        await rollbackQuietly();
+        return finishResponse(400, { error: 'Bitte eine gültige, nicht-leere Datei auswählen.' });
+      }
+
+      await flushChunkBuffer(true);
+
+      const msgRes = await client.query(
+        `INSERT INTO projekt_nachrichten (projekt_id, sender_id, text)
+         VALUES ($1, $2, $3)
+         RETURNING id, projekt_id, sender_id, text, erstellt_am`,
+        [access.projekt.id, req.user.id, commentText]
+      );
+      const msg = msgRes.rows[0];
+
+      await client.query(
+        `UPDATE projekt_dateien
+         SET nachricht_id = $1, groesse_bytes = $2
+         WHERE id = $3`,
+        [msg.id, totalBytes, fileMeta.id]
+      );
+      await client.query('UPDATE projekte SET aktualisiert_am = NOW() WHERE id = $1', [access.projekt.id]);
+
+      await client.query('COMMIT');
+      txActive = false;
+
+      await markProjectChatReadUpTo(access.projekt.id, req.user.id, msg.id);
+
+      finishResponse(201, {
+        ...msg,
+        id: Number(msg.id),
+        projekt_id: Number(msg.projekt_id),
+        sender_id: Number(msg.sender_id),
+        sender_name: req.user.name,
+        sender_rolle: req.user.rolle,
+        dateien: [{
+          id: fileMeta.id,
+          projekt_id: access.projekt.id,
+          nachricht_id: Number(msg.id),
+          hochgeladen_von: Number(req.user.id),
+          hochgeladen_von_name: req.user.name,
+          dateiname: fileMeta.dateiname,
+          mime_type: fileMeta.mime_type,
+          groesse_bytes: totalBytes,
+          erstellt_am: fileMeta.erstellt_am,
+          kann_loeschen: true
+        }]
+      });
+    } catch (err) {
+      await rollbackQuietly();
+      console.error('Upload-Commit-Fehler:', err.message);
+      finishResponse(500, { error: 'Datei konnte nicht gespeichert werden' });
+    } finally {
+      releaseOnce();
+    }
+  });
+
+  req.on('error', (err) => {
+    uploadError = err;
+  });
+
+  req.pipe(busboy);
+});
+
+app.get('/api/projekte/:id/dateien/:dateiId/download', authMiddleware, async (req, res) => {
+  const dateiId = Number(req.params.dateiId);
+  if (!Number.isInteger(dateiId) || dateiId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Datei-ID' });
+  }
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+
+    const metaRes = await pool.query(
+      `SELECT id, dateiname, mime_type, groesse_bytes
+       FROM projekt_dateien
+       WHERE id = $1 AND projekt_id = $2`,
+      [dateiId, access.projekt.id]
+    );
+    if (metaRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Datei nicht gefunden' });
+    }
+    const meta = metaRes.rows[0];
+    const safeMime = sanitizeMimeType(meta.mime_type);
+
+    res.setHeader('Content-Type', safeMime);
+    res.setHeader('Content-Disposition', buildContentDisposition(meta.dateiname));
+    res.setHeader('Content-Length', String(meta.groesse_bytes));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    const idxRes = await pool.query(
+      `SELECT chunk_index FROM projekt_datei_chunks
+       WHERE datei_id = $1
+       ORDER BY chunk_index ASC`,
+      [dateiId]
+    );
+
+    for (const row of idxRes.rows) {
+      if (res.destroyed) break;
+      const chunkRes = await pool.query(
+        'SELECT daten FROM projekt_datei_chunks WHERE datei_id = $1 AND chunk_index = $2',
+        [dateiId, row.chunk_index]
+      );
+      if (chunkRes.rowCount > 0) {
+        const buf = chunkRes.rows[0].daten;
+        if (!res.write(buf)) {
+          await new Promise(resolve => res.once('drain', resolve));
+        }
+      }
+    }
+    if (!res.destroyed) res.end();
+  } catch (err) {
+    console.error('Download-Fehler:', err.message);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Datei konnte nicht heruntergeladen werden' });
+    } else if (!res.destroyed) {
+      res.destroy();
+    }
+  }
+});
+
+app.delete('/api/projekte/:id/dateien/:dateiId', authMiddleware, async (req, res) => {
+  const dateiId = Number(req.params.dateiId);
+  if (!Number.isInteger(dateiId) || dateiId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Datei-ID' });
+  }
+  const client = await pool.connect();
+  try {
+    const access = await getProjectAccess(req.params.id, req.user);
+    if (access.errorStatus) {
+      return res.status(access.errorStatus).json({ error: access.error });
+    }
+
+    await client.query('BEGIN');
+    const fileRes = await client.query(
+      `SELECT id, nachricht_id, hochgeladen_von
+       FROM projekt_dateien
+       WHERE id = $1 AND projekt_id = $2`,
+      [dateiId, access.projekt.id]
+    );
+    if (fileRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Datei nicht gefunden' });
+    }
+    const file = fileRes.rows[0];
+    if (!access.isLead && Number(file.hochgeladen_von) !== Number(req.user.id)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Keine Berechtigung zum Löschen dieser Datei' });
+    }
+
+    await client.query('DELETE FROM projekt_dateien WHERE id = $1', [dateiId]);
+    if (file.nachricht_id) {
+      await client.query(
+        `DELETE FROM projekt_nachrichten n
+         WHERE n.id = $1
+           AND TRIM(COALESCE(n.text, '')) = ''
+           AND NOT EXISTS (SELECT 1 FROM projekt_dateien d WHERE d.nachricht_id = n.id)`,
+        [file.nachricht_id]
+      );
+    }
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    console.error(err);
+    res.status(500).json({ error: 'Datei konnte nicht gelöscht werden' });
+  } finally {
+    client.release();
+  }
+});
+
+// 13. DIREKTE 1:1 MITARBEITER-CHATS
+app.get('/api/direkt-chats', authMiddleware, async (req, res) => {
+  try {
+    const selfId = Number(req.user.id);
+    const result = await pool.query(
+      `SELECT m.id,
+              m.vorname,
+              m.nachname,
+              (m.vorname || ' ' || m.nachname) AS name,
+              m.rolle,
+              a.name AS abteilung,
+              lm.id AS letzte_id,
+              lm.text AS letzte_nachricht,
+              lm.sender_id AS letzte_sender_id,
+              lm.erstellt_am AS letzte_am,
+              COALESCE(unr.cnt, 0)::int AS ungelesen
+       FROM mitarbeiter m
+       LEFT JOIN abteilungen a ON a.id = m.abteilung_id
+       LEFT JOIN LATERAL (
+         SELECT id, text, sender_id, erstellt_am
+         FROM direkt_nachrichten dn
+         WHERE (dn.sender_id = $1 AND dn.empfaenger_id = m.id)
+            OR (dn.sender_id = m.id AND dn.empfaenger_id = $1)
+         ORDER BY dn.id DESC
+         LIMIT 1
+       ) lm ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int AS cnt
+         FROM direkt_nachrichten dn
+         LEFT JOIN direkt_chat_gelesen g
+           ON g.leser_id = $1
+          AND g.partner_id = m.id
+         WHERE dn.sender_id = m.id
+           AND dn.empfaenger_id = $1
+           AND dn.id > COALESCE(g.zuletzt_gelesen_id, 0)
+       ) unr ON TRUE
+       WHERE m.aktiv = TRUE AND m.id <> $1
+       ORDER BY (lm.id IS NULL) ASC, lm.erstellt_am DESC NULLS LAST, m.nachname ASC, m.vorname ASC`,
+      [selfId]
+    );
+    res.json(result.rows.map(r => ({
+      id: Number(r.id),
+      vorname: r.vorname,
+      nachname: r.nachname,
+      name: r.name,
+      rolle: r.rolle,
+      abteilung: r.abteilung || '',
+      letzte_id: r.letzte_id ? Number(r.letzte_id) : null,
+      letzte_nachricht: r.letzte_nachricht || null,
+      letzte_sender_id: r.letzte_sender_id ? Number(r.letzte_sender_id) : null,
+      letzte_am: r.letzte_am || null,
+      ungelesen: Number(r.ungelesen) || 0
+    })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Direkt-Chats konnten nicht geladen werden' });
+  }
+});
+
+app.get('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, async (req, res) => {
+  const partnerId = Number(req.params.partnerId);
+  const selfId = Number(req.user.id);
+  if (!Number.isInteger(partnerId) || partnerId <= 0 || partnerId === selfId) {
+    return res.status(400).json({ error: 'Ungültiger Gesprächspartner' });
+  }
+  try {
+    const partnerRes = await pool.query(
+      `SELECT m.id, m.vorname, m.nachname, (m.vorname || ' ' || m.nachname) AS name, m.rolle, a.name AS abteilung
+       FROM mitarbeiter m
+       LEFT JOIN abteilungen a ON a.id = m.abteilung_id
+       WHERE m.id = $1 AND m.aktiv = TRUE`,
+      [partnerId]
+    );
+    if (partnerRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Mitarbeiter nicht gefunden' });
+    }
+
+    const msgRes = await pool.query(
+      `SELECT n.id,
+              n.sender_id,
+              n.empfaenger_id,
+              (m.vorname || ' ' || m.nachname) AS sender_name,
+              m.rolle AS sender_rolle,
+              n.text,
+              n.erstellt_am
+       FROM direkt_nachrichten n
+       JOIN mitarbeiter m ON m.id = n.sender_id
+       WHERE (n.sender_id = $1 AND n.empfaenger_id = $2)
+          OR (n.sender_id = $2 AND n.empfaenger_id = $1)
+       ORDER BY n.id ASC`,
+      [selfId, partnerId]
+    );
+
+    const maxIncomingId = msgRes.rows
+      .filter(r => Number(r.sender_id) === partnerId)
+      .reduce((max, r) => Math.max(max, Number(r.id) || 0), 0);
+    if (maxIncomingId > 0) {
+      await markDirectChatReadUpTo(selfId, partnerId, maxIncomingId);
+    }
+
+    res.json({
+      partner: {
+        ...partnerRes.rows[0],
+        id: Number(partnerRes.rows[0].id),
+        abteilung: partnerRes.rows[0].abteilung || ''
+      },
+      nachrichten: msgRes.rows.map(m => ({
+        ...m,
+        id: Number(m.id),
+        sender_id: Number(m.sender_id),
+        empfaenger_id: Number(m.empfaenger_id)
+      })),
+      ungelesen: 0
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Nachrichten konnten nicht geladen werden' });
+  }
+});
+
+app.post('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, chatSendLimiter, async (req, res) => {
+  const partnerId = Number(req.params.partnerId);
+  const selfId = Number(req.user.id);
+  if (!Number.isInteger(partnerId) || partnerId <= 0 || partnerId === selfId) {
+    return res.status(400).json({ error: 'Ungültiger Gesprächspartner' });
+  }
+  const cleanText = typeof req.body?.text === 'string'
+    ? req.body.text.replace(/\0/g, '').trim()
+    : '';
+  if (!cleanText) {
+    return res.status(400).json({ error: 'Bitte eine Nachricht eingeben' });
+  }
+  if (cleanText.length > 4000) {
+    return res.status(400).json({ error: 'Nachricht darf maximal 4.000 Zeichen lang sein' });
+  }
+
+  try {
+    const partnerCheck = await pool.query(
+      'SELECT id FROM mitarbeiter WHERE id = $1 AND aktiv = TRUE',
+      [partnerId]
+    );
+    if (partnerCheck.rowCount === 0) {
+      return res.status(404).json({ error: 'Mitarbeiter nicht gefunden' });
+    }
+
+    const insertRes = await pool.query(
+      `INSERT INTO direkt_nachrichten (sender_id, empfaenger_id, text)
+       VALUES ($1, $2, $3)
+       RETURNING id, sender_id, empfaenger_id, text, erstellt_am`,
+      [selfId, partnerId, cleanText]
+    );
+    const created = insertRes.rows[0];
+    res.status(201).json({
+      ...created,
+      id: Number(created.id),
+      sender_id: Number(created.sender_id),
+      empfaenger_id: Number(created.empfaenger_id),
+      sender_name: req.user.name,
+      sender_rolle: req.user.rolle
     });
   } catch (err) {
     console.error(err);

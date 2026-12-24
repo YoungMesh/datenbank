@@ -121,12 +121,13 @@ function buildCalendarWeeks() {
 // === Aufgaben-Scope & Filter ===
 function getCalendarScopedTasks() {
   if (!currentUser) return [];
-  const visible = getVisibleTasks();
+  const inProject = typeof isInsideProjectWorkspace === 'function' && isInsideProjectWorkspace();
+  const visible = inProject ? getWorkspaceTasks() : getVisibleTasks();
   const isBoss = currentUser.rolle === 'vorgesetzter';
   const empMap = getMitarbeiterMap();
 
   let scoped = visible;
-  if (isBoss) {
+  if (!inProject && isBoss) {
     if (calScope === 'mine') {
       scoped = visible.filter(t => Number(t.empfaenger_id) === Number(currentUser.id));
     } else {
@@ -218,8 +219,9 @@ function renderCalEmpControls() {
   const empWrap = document.getElementById('calEmpWrap');
   const banner = document.getElementById('calScopeBanner');
 
+  const inProject = typeof isInsideProjectWorkspace === 'function' && isInsideProjectWorkspace();
   if (!scopeBar) return;
-  if (!isBoss) {
+  if (!isBoss || inProject) {
     scopeBar.classList.add('hidden');
     banner?.classList.add('hidden');
     return;
@@ -588,17 +590,23 @@ function renderCalendar() {
 function openCalDetailModal(taskId) {
   closeCalNoDatePopover();
   const numericId = Number(taskId);
-  const task = tasks.find(t => Number(t.id) === numericId);
+  const task = typeof findTaskById === 'function' ? findTaskById(numericId) : tasks.find(t => Number(t.id) === numericId);
   if (!task || !currentUser) return;
 
   calDetailTaskId = numericId;
   const isBoss = currentUser.rolle === 'vorgesetzter';
+  const isMyTask = Number(task.empfaenger_id) === Number(currentUser.id);
   const isDone = task.status === 'erledigt';
   const isBossTask = task.herkunft_typ === 'vom_vorgesetzten';
-  const canDelete = isBoss || !isBossTask;
+  const canToggle = isBoss || isMyTask;
+  const canDelete = isBoss || (!isBossTask && isMyTask);
   const safeDesc = task.beschreibung ? sanitizeRichHtmlClient(task.beschreibung) : '';
   const dueKey = parseLocalDateKey(task.faellig_am);
   const dueLabel = dueKey ? new Date(dueKey + 'T12:00:00').toLocaleDateString('de-DE') : 'Keine Frist';
+  const projColor = typeof getSafeProjectColor === 'function' ? getSafeProjectColor(task.projekt_farbe) : '#0071e3';
+  const projBadge = task.projekt_id && task.projekt_name
+    ? `<span class="task-project-pill"><span class="project-dot-xs" style="background:${projColor}"></span>${escapeHtml(task.projekt_name)}</span>`
+    : '';
 
   const reassignHtml = isBoss && allMitarbeiter.length > 0 ? `
     <div class="cal-detail-reassign">
@@ -621,6 +629,7 @@ function openCalDetailModal(taskId) {
       <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border border-sandBorder bg-sand text-ink">
         Priorität: ${escapeHtml(task.prioritaet)}
       </span>
+      ${projBadge}
     </div>
 
     <h3 class="text-lg font-semibold text-ink ${isDone ? 'line-through text-subtle' : ''}">${escapeHtml(task.titel)}</h3>
@@ -637,9 +646,11 @@ function openCalDetailModal(taskId) {
 
     <div class="cal-modal-actions mt-4">
       ${canDelete ? `<button type="button" data-onclick="handleCalDelete(${numericId})" class="cal-ghost-btn text-red-600">Löschen</button>` : ''}
-      <button type="button" data-onclick="handleCalToggleStatus(${numericId}, '${isDone ? 'erledigt' : 'offen'}')" class="cal-primary-btn">
-        ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
-      </button>
+      ${canToggle ? `
+        <button type="button" data-onclick="handleCalToggleStatus(${numericId}, '${isDone ? 'erledigt' : 'offen'}')" class="cal-primary-btn">
+          ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
+        </button>
+      ` : ''}
     </div>
   `;
 
@@ -789,6 +800,7 @@ async function handleCalCreateSubmit(e) {
     const rawDesc = document.getElementById('calCreateDesc').value.trim();
     const formattedDesc = rawDesc ? escapeHtml(rawDesc).replace(/\n/g, '<br>') : null;
 
+    const currentProjectId = typeof isInsideProjectWorkspace === 'function' && isInsideProjectWorkspace() ? activeProjectId : null;
     await apiFetch('/api/aufgaben', {
       method: 'POST',
       body: JSON.stringify({
@@ -796,7 +808,8 @@ async function handleCalCreateSubmit(e) {
         beschreibung: formattedDesc,
         prioritaet: document.getElementById('calCreatePriority').value,
         faellig_am: document.getElementById('calCreateDue').value || null,
-        zugewiesen_an_ids: selectedIds
+        zugewiesen_an_ids: selectedIds,
+        ...(currentProjectId ? { projekt_id: currentProjectId } : {})
       })
     });
 

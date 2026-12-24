@@ -182,8 +182,54 @@
             <span>Kalender</span>
             <span id="tabCalendarCount" class="tab-badge" title="Offene Aufgaben mit Frist">0</span>
           </button>
+          <button type="button" id="tabViewProjects" role="tab" aria-selected="false" data-onclick="setActiveView('projects')" class="portal-tab-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span>Projekte</span>
+            <span id="tabProjectsCount" class="tab-badge" title="Ungelesene Projekt-Nachrichten">0</span>
+          </button>
+          <button type="button" id="tabViewMessages" role="tab" aria-selected="false" data-onclick="setActiveView('messages')" class="portal-tab-btn">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+            </svg>
+            <span>Nachrichten</span>
+            <span id="tabMessagesCount" class="tab-badge" title="Ungelesene Direktnachrichten">0</span>
+          </button>
         </div>
       </div>
+
+      <!-- ================= PROJEKT-KOPFLEISTE (beim geöffneten Projekt) ================= -->
+      <section id="activeProjectHeader" class="hidden project-header-card mb-6" aria-label="Aktives Projekt"></section>
+
+      <!-- ================= PROJEKTE-ÜBERSICHT ================= -->
+      <section id="projectsListView" class="hidden" aria-label="Projekte">
+        <div class="projects-toolbar">
+          <div class="projects-toolbar-left">
+            <h2 class="font-serif text-2xl font-medium text-ink">Projekte</h2>
+            <p class="text-xs text-muted mt-0.5">Eigene Arbeitsbereiche mit Aufgaben, Kalender, Projekt-Chat und Dateiaustausch (bis 50 MB)</p>
+          </div>
+          <div class="projects-toolbar-right">
+            <div class="picker-search-wrap projects-search-wrap">
+              <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input id="projectSearchInput" type="search" autocomplete="off" placeholder="Projekte suchen…" data-oninput="onProjectSearchInput(this.value)" class="picker-search-input" />
+            </div>
+            <select id="projectStatusFilter" data-onchange="onProjectStatusFilterChange(this.value)" class="cal-select" aria-label="Projektstatus filtern">
+              <option value="aktiv">Aktive Projekte</option>
+              <option value="abgeschlossen">Abgeschlossen</option>
+              <option value="archiviert">Archiviert</option>
+              <option value="alle">Alle Status</option>
+            </select>
+            <button type="button" data-onclick="openCreateProjectModal()" class="cal-primary-btn">
+              + Neues Projekt
+            </button>
+          </div>
+        </div>
+        <div id="projectsGrid" class="projects-grid"></div>
+      </section>
 
       <!-- ================= ANSICHT: AUFGABENLISTE ================= -->
       <div id="tasksWorkspace">
@@ -325,7 +371,7 @@
                 <button type="button" data-onclick="setFilter('erledigt')" id="f-erledigt" class="filter-pill">Erledigt</button>
               </div>
 
-              <button type="button" data-onclick="loadTasks({ force: true })" class="refresh-link-btn">
+              <button type="button" data-onclick="refreshTasks()" class="refresh-link-btn">
                 ↻ Aktualisieren
               </button>
             </div>
@@ -378,6 +424,10 @@
                   × Zurücksetzen
                 </button>
 
+                <button type="button" id="empFilterChatBtn" data-onclick="chatWithSelectedEmployee()" class="emp-chat-quick-btn hidden">
+                  💬 Chatten
+                </button>
+
                 <span id="empFilterMeta" class="emp-filter-meta"></span>
               </div>
             </div>
@@ -423,7 +473,7 @@
                 <button type="button" id="calModeMonth" data-onclick="setCalendarMode('month')" class="cal-mode-btn">Monat</button>
               </div>
 
-              <button type="button" data-onclick="loadTasks({ force: true })" class="cal-ghost-btn" title="Kalender aktualisieren">
+              <button type="button" data-onclick="refreshTasks()" class="cal-ghost-btn" title="Kalender aktualisieren">
                 ↻
               </button>
             </div>
@@ -497,6 +547,162 @@
           </div>
         </div>
       </section>
+
+      <!-- ================= PROJEKT: CHAT & DATEIEN (MAX. 50 MB) ================= -->
+      <section id="projectChatView" class="hidden" aria-label="Projekt-Chat und Dateien">
+        <div class="project-chat-layout">
+          <div id="projectChatDropzone" class="project-chat-card">
+            <div class="project-chat-head">
+              <div>
+                <h3 class="text-sm font-semibold text-ink">Projekt-Chat</h3>
+                <p id="projectChatSub" class="text-[11px] text-muted">Team-Kommunikation &amp; Dateiaustausch bis max. 50 MB</p>
+              </div>
+              <button type="button" data-onclick="refreshProjectChat()" class="cal-ghost-btn" title="Chat aktualisieren">
+                ↻
+              </button>
+            </div>
+
+            <div id="projectChatMessages" class="project-chat-messages"></div>
+
+            <div id="projectUploadProgressWrap" class="hidden project-upload-progress-wrap">
+              <div class="flex items-center justify-between text-[11px] text-muted mb-1">
+                <span id="projectUploadProgressLabel">Datei wird hochgeladen…</span>
+                <span id="projectUploadProgressPct">0 %</span>
+              </div>
+              <div class="project-upload-bar-track">
+                <div id="projectUploadProgressBar" class="project-upload-bar-fill"></div>
+              </div>
+            </div>
+
+            <div id="projectPendingFileBar" class="hidden project-pending-file">
+              <span class="project-pending-file-info">
+                <span aria-hidden="true">📎</span>
+                <span id="projectPendingFileName" class="font-medium truncate"></span>
+                <span id="projectPendingFileSize" class="text-muted text-[11px]"></span>
+              </span>
+              <button type="button" data-onclick="clearProjectPendingFile()" class="project-pending-remove" title="Datei entfernen">×</button>
+            </div>
+
+            <div id="projectDropOverlay" class="hidden project-drop-overlay">
+              <span>Datei hier ablegen (max. 50 MB)</span>
+            </div>
+
+            <form class="project-chat-composer" data-onsubmit="handleSendProjectChat(event)">
+              <input id="projectFileInput" type="file" class="hidden" data-onchange="onProjectFileSelected(this)" />
+              <button type="button" id="projectAttachBtn" data-onclick="triggerProjectFilePicker()" class="project-attach-btn" title="Datei anhängen (max. 50 MB)" aria-label="Datei anhängen">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
+                </svg>
+              </button>
+              <textarea
+                id="projectChatInput"
+                class="project-chat-input"
+                rows="1"
+                maxlength="4000"
+                placeholder="Nachricht an das Projektteam schreiben… (Enter = Senden)"
+                data-oninput="onProjectChatDraftInput(this.value)"
+                data-onkeydown="onProjectChatInputKeydown(event)"
+              ></textarea>
+              <button id="projectChatSendBtn" type="submit" class="cal-primary-btn">
+                Senden
+              </button>
+            </form>
+          </div>
+
+          <aside class="project-files-card" aria-label="Projekt-Dateien">
+            <div class="project-files-head">
+              <div>
+                <h3 class="text-sm font-semibold text-ink">Dateien</h3>
+                <p id="projectFilesSummary" class="text-[11px] text-muted">0 Dateien · max. 50 MB / Datei</p>
+              </div>
+              <button type="button" data-onclick="triggerProjectFilePicker()" class="cal-ghost-btn">
+                + Hochladen
+              </button>
+            </div>
+            <div id="projectFilesList" class="project-files-list"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ================= PROJEKT: MITGLIEDER ================= -->
+      <section id="projectMembersView" class="hidden" aria-label="Projektmitglieder">
+        <div class="project-members-card">
+          <div class="project-members-head">
+            <div>
+              <h3 class="text-base font-semibold text-ink">Projektmitglieder</h3>
+              <p class="text-xs text-muted">Direkt mit Mitgliedern chatten oder weitere Kollegen hinzufügen</p>
+            </div>
+          </div>
+          <div id="projectAddMemberBar" class="hidden project-add-member-bar">
+            <div class="picker-search-wrap flex-1">
+              <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input id="projectMemberSearch" type="text" autocomplete="off" placeholder="Kollegen suchen &amp; hinzufügen…" data-oninput="onProjectMemberSearchInput(this.value)" class="picker-search-input" />
+            </div>
+            <div id="projectAddMemberResults" class="project-add-member-results"></div>
+          </div>
+          <div id="projectMembersList" class="project-members-list"></div>
+        </div>
+      </section>
+
+      <!-- ================= ANSICHT: DIREKTE MITARBEITER-CHATS ================= -->
+      <section id="messagesWorkspace" class="hidden" aria-label="Direktnachrichten">
+        <div id="dmLayout" class="dm-layout">
+          <aside class="dm-sidebar" aria-label="Mitarbeiter und Chats">
+            <div class="dm-sidebar-head">
+              <h2 class="font-serif text-xl font-medium text-ink">Nachrichten</h2>
+              <button type="button" data-onclick="refreshDirectConversations()" class="cal-ghost-btn" title="Aktualisieren">↻</button>
+            </div>
+            <div class="dm-search-box">
+              <div class="picker-search-wrap">
+                <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input id="dmSearchInput" type="search" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onDmSearchInput(this.value)" class="picker-search-input" />
+              </div>
+            </div>
+            <div id="dmConversationList" class="dm-conversation-list"></div>
+          </aside>
+
+          <div class="dm-thread-panel">
+            <div id="dmEmptyState" class="dm-empty-state">
+              <div class="dm-empty-icon" aria-hidden="true">💬</div>
+              <h3 class="text-base font-semibold text-ink">Direktnachricht starten</h3>
+              <p class="text-xs text-muted mt-1 max-w-xs">Wählen Sie links eine Mitarbeiterin oder einen Mitarbeiter aus, um direkt 1:1 zu chatten.</p>
+            </div>
+
+            <div id="dmActiveThread" class="hidden dm-active-thread">
+              <div class="dm-thread-head">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <button type="button" data-onclick="closeActiveDirectChatMobile()" class="dm-mobile-back" aria-label="Zurück zur Liste">‹</button>
+                  <span id="dmPartnerAvatar" class="emp-avatar is-selected"></span>
+                  <div class="min-w-0">
+                    <div id="dmPartnerName" class="text-sm font-semibold text-ink truncate"></div>
+                    <div id="dmPartnerMeta" class="text-[11px] text-muted truncate"></div>
+                  </div>
+                </div>
+                <button type="button" data-onclick="refreshDirectMessages()" class="cal-ghost-btn" title="Nachrichten aktualisieren">↻</button>
+              </div>
+              <div id="dmMessagesList" class="dm-messages-list"></div>
+              <form class="dm-composer" data-onsubmit="handleSendDirectMessage(event)">
+                <textarea
+                  id="dmMessageInput"
+                  class="project-chat-input"
+                  rows="1"
+                  maxlength="4000"
+                  placeholder="Direktnachricht schreiben… (Enter = Senden)"
+                  data-oninput="onDmDraftInput(this.value)"
+                  data-onkeydown="onDmInputKeydown(event)"
+                ></textarea>
+                <button id="dmSendBtn" type="submit" class="cal-primary-btn">Senden</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -560,6 +766,55 @@
     </div>
   </div>
 
+  <!-- Projekt erstellen / bearbeiten Modal -->
+  <div id="projectModal" class="cal-modal-backdrop hidden" data-onclick="closeProjectModal()">
+    <div class="cal-modal" data-onclick="event.stopPropagation()">
+      <div class="cal-modal-head">
+        <span id="projectModalTitle" class="cal-modal-title">Neues Projekt anlegen</span>
+        <button type="button" data-onclick="closeProjectModal()" class="cal-modal-close" aria-label="Schließen">×</button>
+      </div>
+      <form id="projectModalForm" data-onsubmit="handleProjectModalSubmit(event)" class="cal-modal-body space-y-3.5">
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1" for="projectNameInput">Projektname *</label>
+          <input id="projectNameInput" type="text" required maxlength="160" placeholder="z. B. Produktlinie 2027" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1" for="projectDescInput">Beschreibung</label>
+          <textarea id="projectDescInput" rows="3" maxlength="4000" placeholder="Ziele, Umfang oder wichtige Hinweise…" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm"></textarea>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1.5">Projektfarbe</label>
+            <div id="projectColorPicker" class="project-color-picker"></div>
+          </div>
+          <div id="projectStatusWrap" class="hidden">
+            <label class="block text-xs font-semibold text-muted mb-1" for="projectStatusSelect">Status</label>
+            <select id="projectStatusSelect" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
+              <option value="aktiv">Aktiv</option>
+              <option value="abgeschlossen">Abgeschlossen</option>
+              <option value="archiviert">Archiviert</option>
+            </select>
+          </div>
+        </div>
+        <div id="projectMembersPickerWrap">
+          <label class="block text-xs font-semibold text-muted mb-1">Teammitglieder einladen</label>
+          <div class="picker-search-wrap" style="margin-bottom:6px;">
+            <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input id="projectModalMemberSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onProjectModalMemberSearch(this.value)" class="picker-search-input" />
+          </div>
+          <div id="projectModalMemberList" class="cal-create-assignee-list"></div>
+        </div>
+        <div class="cal-modal-actions">
+          <button type="button" data-onclick="closeProjectModal()" class="cal-ghost-btn">Abbrechen</button>
+          <button id="projectModalSubmitBtn" type="submit" class="cal-primary-btn">Projekt erstellen</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <dialog id="passwordDialog" class="rounded-2xl border border-sandBorder p-6 w-[min(92vw,24rem)]">
     <form id="passwordForm" data-onsubmit="handlePasswordChange(event)" class="space-y-3">
       <h2 class="font-serif text-xl font-medium">Passwort ändern</h2>
@@ -586,6 +841,8 @@
   <script src="pickers.js"></script>
   <script src="calendar.js"></script>
   <script src="konto.js"></script>
+  <script src="projekte.js"></script>
+  <script src="chat.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
