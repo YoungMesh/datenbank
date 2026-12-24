@@ -10,8 +10,12 @@ let dmMessagesSnapshot = '';
 let dmDraftByPartner = new Map();
 let dmPollTimer = null;
 let dmIsSending = false;
+let dmPendingFile = null;
+let dmIsUploading = false;
+let dmDropzoneBound = false;
 
 let lastDmUnreadByPartner = new Map();
+let lastSeenDmMsgIdByPartner = new Map();
 let lastProjUnreadById = new Map();
 let hasCommUnreadBaseline = false;
 
@@ -25,10 +29,16 @@ function resetDirectChatState() {
   dmMessagesSnapshot = '';
   dmDraftByPartner = new Map();
   dmIsSending = false;
+  dmPendingFile = null;
+  dmIsUploading = false;
   lastDmUnreadByPartner = new Map();
+  lastSeenDmMsgIdByPartner = new Map();
   lastProjUnreadById = new Map();
   hasCommUnreadBaseline = false;
 
+  clearDmPendingFile();
+  document.getElementById('dmUploadProgressWrap')?.classList.add('hidden');
+  document.getElementById('dmDropOverlay')?.classList.add('hidden');
   const sEl = document.getElementById('dmSearchInput');
   if (sEl) sEl.value = '';
   document.getElementById('dmLayout')?.classList.remove('has-active-thread');
@@ -135,6 +145,26 @@ async function loadDirectConversations({ silent = false, force = false } = {}) {
   try {
     const list = await apiFetch('/api/direkt-chats');
     dmConversations = Array.isArray(list) ? list : [];
+
+    // Bei Hintergrund-Polls direkt Sound abspielen, wenn in einem anderen 1:1-Chat neue Nachrichten eingehen
+    const nextDmUnread = new Map();
+    let hasNewOtherDm = false;
+    dmConversations.forEach(c => {
+      const pid = Number(c.id);
+      const cnt = Math.max(0, Number(c.ungelesen || 0));
+      nextDmUnread.set(pid, cnt);
+      if (hasCommUnreadBaseline && silent) {
+        if (activeView === 'messages' && Number(activeDmPartnerId) === pid) return;
+        if (cnt > (lastDmUnreadByPartner.get(pid) || 0)) {
+          hasNewOtherDm = true;
+        }
+      }
+    });
+    lastDmUnreadByPartner = nextDmUnread;
+    if (hasNewOtherDm) {
+      playNotificationSound();
+    }
+
     const totalUnread = dmConversations.reduce((sum, c) => sum + Math.max(0, Number(c.ungelesen || 0)), 0);
     const badge = document.getElementById('tabMessagesCount');
     if (badge) {
@@ -159,7 +189,7 @@ function renderDirectConversationsList() {
   if (!listEl) return;
 
   const filtered = dmConversations.filter(c =>
-    matchesSearchTokens(dmSearchQuery, `${c.name} ${c.abteilung || ''} ${c.letzte_nachricht || ''}`)
+    matchesSearchTokens(dmSearchQuery, `${c.name} ${c.abteilung || ''} ${c.letzte_nachricht || ''} ${c.letzte_dateiname || ''}`)
   );
 
   if (filtered.length === 0) {
@@ -175,8 +205,11 @@ function renderDirectConversationsList() {
     const active = Number(activeDmPartnerId) === pid;
     const unread = active ? 0 : Math.max(0, Number(c.ungelesen || 0));
     const isLastMine = currentUser && Number(c.letzte_sender_id) === Number(currentUser.id);
-    const preview = c.letzte_nachricht
-      ? `${isLastMine ? 'Du: ' : ''}${c.letzte_nachricht}`
+    const rawPreview = c.letzte_nachricht
+      ? c.letzte_nachricht
+      : (c.letzte_dateiname ? `📎 ${c.letzte_dateiname}` : '');
+    const preview = rawPreview
+      ? `${isLastMine ? 'Du: ' : ''}${rawPreview}`
       : [c.abteilung || '', c.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'].filter(Boolean).join(' · ');
 
     return `
@@ -228,6 +261,7 @@ async function selectDirectChatPartner(partnerId) {
 
   activeDmPartnerId = pid;
   dmMessagesSnapshot = '';
+  clearDmPendingFile();
   const cached = dmConversations.find(c => Number(c.id) === pid);
   if (cached) {
     cached.ungelesen = 0;
@@ -242,6 +276,7 @@ async function selectDirectChatPartner(partnerId) {
   const input = document.getElementById('dmMessageInput');
   if (input) input.value = dmDraftByPartner.get(pid) || '';
 
+  bindDmDropzone();
   renderDirectConversationsList();
   await loadDirectMessages(pid, { force: true, scrollToBottom: true });
   startDmPolling();
@@ -250,6 +285,7 @@ async function selectDirectChatPartner(partnerId) {
 
 function closeActiveDirectChatMobile() {
   activeDmPartnerId = null;
+  clearDmPendingFile();
   document.getElementById('dmLayout')?.classList.remove('has-active-thread');
   document.getElementById('dmEmptyState')?.classList.remove('hidden');
   document.getElementById('dmActiveThread')?.classList.add('hidden');
@@ -282,14 +318,27 @@ async function loadDirectMessages(partnerId, { silent = false, force = false, sc
     activeDmPartner = partner;
     renderDmPartnerHeader(partner);
 
+    const selfId = Number(currentUser.id);
+    const maxMsgId = msgs.reduce((max, m) => Math.max(max, Number(m.id) || 0), 0);
+    const prevMaxId = lastSeenDmMsgIdByPartner.get(pid);
+    const hasIncomingNewMsg = silent && prevMaxId !== undefined && msgs.some(
+      m => Number(m.id) > prevMaxId && Number(m.sender_id) !== selfId
+    );
+    lastSeenDmMsgIdByPartner.set(pid, Math.max(prevMaxId || 0, maxMsgId));
+
     const conv = dmConversations.find(c => Number(c.id) === pid);
     if (conv) conv.ungelesen = 0;
+    lastDmUnreadByPartner.set(pid, 0);
+
+    if (hasIncomingNewMsg) {
+      playNotificationSound();
+    }
 
     if (!force && silent && dmMessagesSnapshot === snap) return;
     dmMessagesSnapshot = snap;
     dmMessages = msgs;
     renderDirectMessagesList({ scrollToBottom });
-    refreshCommUnreadCounts({ allowSound: false });
+    refreshCommUnreadCounts({ allowSound: true });
   } catch (err) {
     if (!silent) showToast(err.message || 'Nachrichten konnten nicht geladen werden.', true);
   }
@@ -302,26 +351,207 @@ function renderDirectMessagesList({ scrollToBottom = false } = {}) {
   const wasNearBottom = container.scrollHeight - container.scrollTop - container.clientHeight < 90;
   if (dmMessages.length === 0) {
     const name = activeDmPartner?.name || 'dieser Person';
-    container.innerHTML = `<div class="task-chat-state">Noch keine Nachrichten mit ${escapeHtml(name)}. Schreiben Sie einfach los!</div>`;
+    container.innerHTML = `<div class="task-chat-state">Noch keine Nachrichten mit ${escapeHtml(name)}.<br/>Schreiben Sie los oder ziehen Sie eine Datei (bis 50 MB) hierher.</div>`;
     return;
   }
 
   const selfId = Number(currentUser.id);
   container.innerHTML = dmMessages.map(m => {
     const isMine = Number(m.sender_id) === selfId;
+    const filesHtml = (Array.isArray(m.dateien) && m.dateien.length > 0) ? m.dateien.map(f => `
+      <div class="chat-file-card ${isMine ? 'is-mine' : ''}">
+        <span class="chat-file-icon" aria-hidden="true">${getFileIcon(f.dateiname, f.mime_type)}</span>
+        <div class="chat-file-meta">
+          <div class="chat-file-name" title="${escapeHtml(f.dateiname)}">${escapeHtml(f.dateiname)}</div>
+          <div class="chat-file-size">${formatFileSize(f.groesse_bytes)}</div>
+        </div>
+        <div class="chat-file-actions">
+          <button type="button" data-onclick="downloadDmFile(${Number(f.id)})" class="chat-file-dl-btn" title="Herunterladen" aria-label="Herunterladen">↓</button>
+          ${f.kann_loeschen ? `<button type="button" data-onclick="deleteDmFile(${Number(f.id)})" class="file-icon-btn is-danger" title="Löschen" aria-label="Löschen">✕</button>` : ''}
+        </div>
+      </div>
+    `).join('') : '';
+
     return `
       <div class="task-chat-msg ${isMine ? 'is-mine' : 'is-other'}">
         <div class="task-chat-meta">
           <span class="task-chat-sender">${isMine ? 'Du' : escapeHtml(m.sender_name)}</span>
           <span class="task-chat-time">${formatDateTime(m.erstellt_am)}</span>
         </div>
-        <div class="task-chat-bubble">${escapeHtml(m.text)}</div>
+        ${m.text ? `<div class="task-chat-bubble">${escapeHtml(m.text)}</div>` : ''}
+        ${filesHtml}
       </div>
     `;
   }).join('');
 
   if (scrollToBottom || wasNearBottom) {
     container.scrollTop = container.scrollHeight;
+  }
+}
+
+// === Dateiuploads im 1:1-Chat (bis 50 MB) ===
+function triggerDmFilePicker() {
+  if (dmIsUploading) {
+    showToast('Bitte warten, bis der aktuelle Upload abgeschlossen ist.');
+    return;
+  }
+  const input = document.getElementById('dmFileInput');
+  if (input) input.click();
+}
+
+function setDmPendingFile(file) {
+  if (!file) return;
+  if (file.size === 0) {
+    showToast('Leere Dateien können nicht hochgeladen werden.', true);
+    return;
+  }
+  const maxBytes = typeof MAX_PROJECT_FILE_BYTES === 'number' ? MAX_PROJECT_FILE_BYTES : 50 * 1024 * 1024;
+  if (file.size > maxBytes) {
+    showToast(`Datei ist zu groß (${formatFileSize(file.size)}). Maximal 50 MB erlaubt.`, true);
+    return;
+  }
+  dmPendingFile = file;
+  const nameEl = document.getElementById('dmPendingFileName');
+  const sizeEl = document.getElementById('dmPendingFileSize');
+  if (nameEl) nameEl.textContent = file.name;
+  if (sizeEl) sizeEl.textContent = `(${formatFileSize(file.size)})`;
+  document.getElementById('dmPendingFileBar')?.classList.remove('hidden');
+  if (canAutoFocusSearch()) document.getElementById('dmMessageInput')?.focus();
+}
+
+function onDmFileSelected(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (file) setDmPendingFile(file);
+  if (inputEl) inputEl.value = '';
+}
+
+function clearDmPendingFile() {
+  dmPendingFile = null;
+  document.getElementById('dmPendingFileBar')?.classList.add('hidden');
+  const input = document.getElementById('dmFileInput');
+  if (input) input.value = '';
+}
+
+function bindDmDropzone() {
+  if (dmDropzoneBound) return;
+  const dz = document.getElementById('dmActiveThread');
+  const overlay = document.getElementById('dmDropOverlay');
+  if (!dz || !overlay) return;
+  dmDropzoneBound = true;
+
+  let dragCounter = 0;
+  dz.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    dragCounter += 1;
+    overlay.classList.remove('hidden');
+  });
+  dz.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  dz.addEventListener('dragleave', (e) => {
+    e.preventDefault();
+    dragCounter = Math.max(0, dragCounter - 1);
+    if (dragCounter === 0) overlay.classList.add('hidden');
+  });
+  dz.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragCounter = 0;
+    overlay.classList.add('hidden');
+    const file = e.dataTransfer?.files?.[0];
+    if (file) setDmPendingFile(file);
+  });
+}
+
+function uploadDmFileWithProgress(partnerId, file, text) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/direkt-chats/${partnerId}/dateien`);
+    const token = getToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable) return;
+      const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+      const bar = document.getElementById('dmUploadProgressBar');
+      const pctEl = document.getElementById('dmUploadProgressPct');
+      const lblEl = document.getElementById('dmUploadProgressLabel');
+      if (bar) bar.style.width = `${pct}%`;
+      if (pctEl) pctEl.textContent = `${pct} %`;
+      if (lblEl) lblEl.textContent = pct >= 100 ? 'Wird gespeichert…' : `Lade „${file.name}“ hoch…`;
+    };
+
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText || '{}'); } catch (_) {}
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+      } else {
+        if (xhr.status === 401 && token) logout();
+        reject(new Error(data.error || 'Upload fehlgeschlagen'));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Netzwerkfehler beim Datei-Upload'));
+
+    const fd = new FormData();
+    fd.append('text', text || '');
+    fd.append('datei', file, file.name);
+    xhr.send(fd);
+  });
+}
+
+function findDmFileById(dateiId) {
+  const fid = Number(dateiId);
+  for (const m of dmMessages) {
+    if (Array.isArray(m.dateien)) {
+      const hit = m.dateien.find(f => Number(f.id) === fid);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+async function downloadDmFile(dateiId) {
+  if (!currentUser || activeDmPartnerId === null) return;
+  const file = findDmFileById(dateiId);
+  const filename = file?.dateiname || 'datei';
+  try {
+    const headers = {};
+    const token = getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+
+    showToast(`Lade „${filename}“ herunter…`);
+    const res = await fetch(`/api/direkt-chats/${activeDmPartnerId}/dateien/${dateiId}/download`, { headers });
+    if (!res.ok) {
+      if (res.status === 401 && token) logout();
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || 'Download fehlgeschlagen');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  } catch (err) {
+    showToast(err.message || 'Download fehlgeschlagen.', true);
+  }
+}
+
+async function deleteDmFile(dateiId) {
+  if (!currentUser || activeDmPartnerId === null) return;
+  const file = findDmFileById(dateiId);
+  if (!confirm(`Datei „${file?.dateiname || ''}“ wirklich löschen?`)) return;
+  try {
+    await apiFetch(`/api/direkt-chats/${activeDmPartnerId}/dateien/${dateiId}`, { method: 'DELETE' });
+    await loadDirectMessages(activeDmPartnerId, { force: true });
+    await loadDirectConversations({ silent: true, force: true });
+    showToast('Datei gelöscht.');
+  } catch (err) {
+    showToast(err.message || 'Datei konnte nicht gelöscht werden.', true);
   }
 }
 
@@ -343,27 +573,47 @@ async function handleSendDirectMessage(e) {
     e.preventDefault();
     e.stopPropagation();
   }
-  if (!currentUser || activeDmPartnerId === null || dmIsSending) return;
+  if (!currentUser || activeDmPartnerId === null || dmIsSending || dmIsUploading) return;
 
   const pid = Number(activeDmPartnerId);
   const input = document.getElementById('dmMessageInput');
   const btn = document.getElementById('dmSendBtn');
   const text = (input ? input.value : (dmDraftByPartner.get(pid) || '')).trim();
-  if (!text) return;
+  const file = dmPendingFile;
+  if (!text && !file) return;
 
   dmIsSending = true;
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Sendet…';
+    btn.textContent = file ? 'Lädt hoch…' : 'Sendet…';
   }
 
   try {
-    const created = await apiFetch(`/api/direkt-chats/${pid}/nachrichten`, {
-      method: 'POST',
-      body: JSON.stringify({ text })
-    });
+    let created;
+    if (file) {
+      dmIsUploading = true;
+      const progWrap = document.getElementById('dmUploadProgressWrap');
+      const bar = document.getElementById('dmUploadProgressBar');
+      const pctEl = document.getElementById('dmUploadProgressPct');
+      const lblEl = document.getElementById('dmUploadProgressLabel');
+      if (bar) bar.style.width = '0%';
+      if (pctEl) pctEl.textContent = '0 %';
+      if (lblEl) lblEl.textContent = `Lade „${file.name}“ hoch…`;
+      progWrap?.classList.remove('hidden');
+
+      created = await uploadDmFileWithProgress(pid, file, text);
+      clearDmPendingFile();
+      showToast('Datei erfolgreich gesendet.');
+    } else {
+      created = await apiFetch(`/api/direkt-chats/${pid}/nachrichten`, {
+        method: 'POST',
+        body: JSON.stringify({ text })
+      });
+    }
     dmDraftByPartner.set(pid, '');
     if (input) input.value = '';
+    const prevMaxId = lastSeenDmMsgIdByPartner.get(pid) || 0;
+    lastSeenDmMsgIdByPartner.set(pid, Math.max(prevMaxId, Number(created?.id) || 0));
     dmMessages = [...dmMessages, created];
     dmMessagesSnapshot = JSON.stringify(dmMessages);
     renderDirectMessagesList({ scrollToBottom: true });
@@ -372,7 +622,9 @@ async function handleSendDirectMessage(e) {
   } catch (err) {
     showToast(err.message || 'Nachricht konnte nicht gesendet werden.', true);
   } finally {
+    dmIsUploading = false;
     dmIsSending = false;
+    document.getElementById('dmUploadProgressWrap')?.classList.add('hidden');
     if (btn) {
       btn.disabled = false;
       btn.textContent = 'Senden';

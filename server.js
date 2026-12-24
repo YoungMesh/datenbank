@@ -1151,6 +1151,32 @@ async function initDatabase() {
         PRIMARY KEY (leser_id, partner_id)
       );
     `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS direkt_dateien (
+        id SERIAL PRIMARY KEY,
+        nachricht_id INTEGER REFERENCES direkt_nachrichten(id) ON DELETE CASCADE,
+        sender_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        empfaenger_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        dateiname VARCHAR(255) NOT NULL,
+        mime_type VARCHAR(150) NOT NULL DEFAULT 'application/octet-stream',
+        groesse_bytes BIGINT NOT NULL,
+        erstellt_am TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CHECK (sender_id <> empfaenger_id)
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_direkt_dateien_nachricht ON direkt_dateien(nachricht_id);`);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_direkt_dateien_pair
+      ON direkt_dateien (LEAST(sender_id, empfaenger_id), GREATEST(sender_id, empfaenger_id), id DESC);
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS direkt_datei_chunks (
+        datei_id INTEGER NOT NULL REFERENCES direkt_dateien(id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        daten BYTEA NOT NULL,
+        PRIMARY KEY (datei_id, chunk_index)
+      );
+    `);
 
     console.log('Datenbank-Migrationen sind aktuell.');
 
@@ -2777,6 +2803,7 @@ app.get('/api/direkt-chats', authMiddleware, async (req, res) => {
               lm.text AS letzte_nachricht,
               lm.sender_id AS letzte_sender_id,
               lm.erstellt_am AS letzte_am,
+              lf.dateiname AS letzte_dateiname,
               COALESCE(unr.cnt, 0)::int AS ungelesen
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON a.id = m.abteilung_id
@@ -2788,6 +2815,13 @@ app.get('/api/direkt-chats', authMiddleware, async (req, res) => {
          ORDER BY dn.id DESC
          LIMIT 1
        ) lm ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT dateiname
+         FROM direkt_dateien dd
+         WHERE dd.nachricht_id = lm.id
+         ORDER BY dd.id DESC
+         LIMIT 1
+       ) lf ON TRUE
        LEFT JOIN LATERAL (
          SELECT COUNT(*)::int AS cnt
          FROM direkt_nachrichten dn
@@ -2811,6 +2845,7 @@ app.get('/api/direkt-chats', authMiddleware, async (req, res) => {
       abteilung: r.abteilung || '',
       letzte_id: r.letzte_id ? Number(r.letzte_id) : null,
       letzte_nachricht: r.letzte_nachricht || null,
+      letzte_dateiname: r.letzte_dateiname || null,
       letzte_sender_id: r.letzte_sender_id ? Number(r.letzte_sender_id) : null,
       letzte_am: r.letzte_am || null,
       ungelesen: Number(r.ungelesen) || 0
@@ -2855,6 +2890,39 @@ app.get('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, async (req, 
       [selfId, partnerId]
     );
 
+    const filesRes = await pool.query(
+      `SELECT d.id,
+              d.nachricht_id,
+              d.sender_id,
+              d.empfaenger_id,
+              d.dateiname,
+              d.mime_type,
+              d.groesse_bytes,
+              d.erstellt_am
+       FROM direkt_dateien d
+       WHERE (d.sender_id = $1 AND d.empfaenger_id = $2)
+          OR (d.sender_id = $2 AND d.empfaenger_id = $1)
+       ORDER BY d.id ASC`,
+      [selfId, partnerId]
+    );
+    const filesByMsg = new Map();
+    for (const f of filesRes.rows) {
+      if (!f.nachricht_id) continue;
+      const mid = Number(f.nachricht_id);
+      if (!filesByMsg.has(mid)) filesByMsg.set(mid, []);
+      filesByMsg.get(mid).push({
+        id: Number(f.id),
+        nachricht_id: mid,
+        sender_id: Number(f.sender_id),
+        empfaenger_id: Number(f.empfaenger_id),
+        dateiname: f.dateiname,
+        mime_type: f.mime_type,
+        groesse_bytes: Number(f.groesse_bytes) || 0,
+        erstellt_am: f.erstellt_am,
+        kann_loeschen: Number(f.sender_id) === selfId
+      });
+    }
+
     const maxIncomingId = msgRes.rows
       .filter(r => Number(r.sender_id) === partnerId)
       .reduce((max, r) => Math.max(max, Number(r.id) || 0), 0);
@@ -2872,7 +2940,8 @@ app.get('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, async (req, 
         ...m,
         id: Number(m.id),
         sender_id: Number(m.sender_id),
-        empfaenger_id: Number(m.empfaenger_id)
+        empfaenger_id: Number(m.empfaenger_id),
+        dateien: filesByMsg.get(Number(m.id)) || []
       })),
       ungelesen: 0
     });
@@ -2920,11 +2989,392 @@ app.post('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, chatSendLim
       sender_id: Number(created.sender_id),
       empfaenger_id: Number(created.empfaenger_id),
       sender_name: req.user.name,
-      sender_rolle: req.user.rolle
+      sender_rolle: req.user.rolle,
+      dateien: []
     });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Nachricht konnte nicht gesendet werden' });
+  }
+});
+
+// Streaming Multipart-Upload bis max. 50 MB für 1:1 Direktnachrichten (1 MB Chunks in PostgreSQL)
+app.post('/api/direkt-chats/:partnerId/dateien', authMiddleware, uploadLimiter, async (req, res) => {
+  const partnerId = Number(req.params.partnerId);
+  const selfId = Number(req.user.id);
+  if (!Number.isInteger(partnerId) || partnerId <= 0 || partnerId === selfId) {
+    return res.status(400).json({ error: 'Ungültiger Gesprächspartner' });
+  }
+
+  try {
+    const partnerCheck = await pool.query(
+      'SELECT id FROM mitarbeiter WHERE id = $1 AND aktiv = TRUE',
+      [partnerId]
+    );
+    if (partnerCheck.rowCount === 0) {
+      return res.status(404).json({ error: 'Mitarbeiter nicht gefunden' });
+    }
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Gesprächspartner konnte nicht geprüft werden' });
+  }
+
+  const contentType = String(req.headers['content-type'] || '');
+  if (!contentType.toLowerCase().includes('multipart/form-data')) {
+    return res.status(400).json({ error: 'Dateien müssen als multipart/form-data gesendet werden' });
+  }
+
+  let busboy;
+  try {
+    busboy = Busboy({
+      headers: req.headers,
+      limits: {
+        fileSize: MAX_UPLOAD_BYTES,
+        files: 1,
+        fields: 5,
+        fieldSize: 8192
+      }
+    });
+  } catch (err) {
+    return res.status(400).json({ error: 'Ungültige Upload-Anfrage' });
+  }
+
+  const client = await pool.connect();
+  let txActive = false;
+  let released = false;
+  let responded = false;
+  let aborted = false;
+  let tooLarge = false;
+  let fileSeen = false;
+  let uploadError = null;
+  let commentText = '';
+  let fileMeta = null;
+  let totalBytes = 0;
+  let chunkIndex = 0;
+  let pendingBuffers = [];
+  let pendingBytes = 0;
+  let writeChain = Promise.resolve();
+
+  const releaseOnce = () => {
+    if (!released) {
+      released = true;
+      client.release();
+    }
+  };
+
+  const finishResponse = (status, body) => {
+    if (responded) return;
+    responded = true;
+    if (!res.headersSent) {
+      res.status(status).json(body);
+    }
+  };
+
+  const rollbackQuietly = async () => {
+    if (txActive) {
+      txActive = false;
+      try { await client.query('ROLLBACK'); } catch (_) {}
+    }
+  };
+
+  const flushChunkBuffer = async (forceAll = false) => {
+    if (!fileMeta || aborted || tooLarge || uploadError) return;
+    while (pendingBytes >= UPLOAD_CHUNK_BYTES || (forceAll && pendingBytes > 0)) {
+      const merged = Buffer.concat(pendingBuffers, pendingBytes);
+      const sliceSize = forceAll ? merged.length : UPLOAD_CHUNK_BYTES;
+      const toWrite = merged.subarray(0, sliceSize);
+      const remainder = merged.subarray(sliceSize);
+      pendingBuffers = remainder.length > 0 ? [remainder] : [];
+      pendingBytes = remainder.length;
+
+      const idx = chunkIndex++;
+      await client.query(
+        `INSERT INTO direkt_datei_chunks (datei_id, chunk_index, daten)
+         VALUES ($1, $2, $3)`,
+        [fileMeta.id, idx, toWrite]
+      );
+      if (forceAll) break;
+    }
+  };
+
+  try {
+    await client.query('BEGIN');
+    txActive = true;
+  } catch (err) {
+    releaseOnce();
+    console.error(err);
+    return finishResponse(500, { error: 'Datenbankfehler beim Starten des Uploads' });
+  }
+
+  const cleanupAbort = async () => {
+    if (aborted) return;
+    aborted = true;
+    try { await writeChain; } catch (_) {}
+    await rollbackQuietly();
+    releaseOnce();
+  };
+
+  const onReqAborted = () => {
+    if (!responded) {
+      cleanupAbort();
+    }
+  };
+  req.on('aborted', onReqAborted);
+  res.on('close', () => {
+    if (!res.writableEnded && !responded) {
+      cleanupAbort();
+    }
+  });
+
+  busboy.on('field', (name, val) => {
+    if (name === 'text' && typeof val === 'string') {
+      commentText = val.replace(/\0/g, '').trim().slice(0, 4000);
+    }
+  });
+
+  busboy.on('file', (fieldname, fileStream, info) => {
+    if (fileSeen || fieldname !== 'datei') {
+      fileStream.resume();
+      return;
+    }
+    fileSeen = true;
+
+    const safeName = sanitizeFilename(info?.filename || 'datei');
+    const safeMime = sanitizeMimeType(info?.mimeType || 'application/octet-stream');
+
+    const createPromise = client.query(
+      `INSERT INTO direkt_dateien (sender_id, empfaenger_id, dateiname, mime_type, groesse_bytes)
+       VALUES ($1, $2, $3, $4, 0)
+       RETURNING id, erstellt_am`,
+      [selfId, partnerId, safeName, safeMime]
+    ).then(r => {
+      fileMeta = {
+        id: Number(r.rows[0].id),
+        dateiname: safeName,
+        mime_type: safeMime,
+        erstellt_am: r.rows[0].erstellt_am
+      };
+    });
+    writeChain = writeChain.then(() => createPromise).catch(err => {
+      uploadError = err;
+    });
+
+    fileStream.on('limit', () => {
+      tooLarge = true;
+      fileStream.resume();
+    });
+
+    fileStream.on('data', (chunk) => {
+      if (aborted || tooLarge || uploadError) return;
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_UPLOAD_BYTES) {
+        tooLarge = true;
+        return;
+      }
+      pendingBuffers.push(chunk);
+      pendingBytes += chunk.length;
+
+      if (pendingBytes >= UPLOAD_CHUNK_BYTES) {
+        fileStream.pause();
+        writeChain = writeChain
+          .then(() => flushChunkBuffer(false))
+          .catch(err => { uploadError = err; })
+          .finally(() => {
+            if (!fileStream.destroyed) fileStream.resume();
+          });
+      }
+    });
+
+    fileStream.on('error', (err) => {
+      uploadError = err;
+    });
+  });
+
+  busboy.on('error', (err) => {
+    uploadError = err;
+  });
+
+  busboy.on('finish', async () => {
+    req.off('aborted', onReqAborted);
+    try {
+      await writeChain;
+
+      if (aborted) {
+        await rollbackQuietly();
+        return;
+      }
+      if (tooLarge) {
+        await rollbackQuietly();
+        return finishResponse(413, { error: 'Datei ist zu groß. Maximal 50 MB pro Datei erlaubt.' });
+      }
+      if (uploadError) {
+        await rollbackQuietly();
+        console.error('DM-Upload-Fehler:', uploadError.message);
+        return finishResponse(500, { error: 'Datei-Upload fehlgeschlagen' });
+      }
+      if (!fileSeen || !fileMeta || totalBytes === 0) {
+        await rollbackQuietly();
+        return finishResponse(400, { error: 'Bitte eine gültige, nicht-leere Datei auswählen.' });
+      }
+
+      await flushChunkBuffer(true);
+
+      const msgRes = await client.query(
+        `INSERT INTO direkt_nachrichten (sender_id, empfaenger_id, text)
+         VALUES ($1, $2, $3)
+         RETURNING id, sender_id, empfaenger_id, text, erstellt_am`,
+        [selfId, partnerId, commentText]
+      );
+      const msg = msgRes.rows[0];
+
+      await client.query(
+        `UPDATE direkt_dateien
+         SET nachricht_id = $1, groesse_bytes = $2
+         WHERE id = $3`,
+        [msg.id, totalBytes, fileMeta.id]
+      );
+
+      await client.query('COMMIT');
+      txActive = false;
+
+      finishResponse(201, {
+        ...msg,
+        id: Number(msg.id),
+        sender_id: Number(msg.sender_id),
+        empfaenger_id: Number(msg.empfaenger_id),
+        sender_name: req.user.name,
+        sender_rolle: req.user.rolle,
+        dateien: [{
+          id: fileMeta.id,
+          nachricht_id: Number(msg.id),
+          sender_id: selfId,
+          empfaenger_id: partnerId,
+          dateiname: fileMeta.dateiname,
+          mime_type: fileMeta.mime_type,
+          groesse_bytes: totalBytes,
+          erstellt_am: fileMeta.erstellt_am,
+          kann_loeschen: true
+        }]
+      });
+    } catch (err) {
+      await rollbackQuietly();
+      console.error('DM-Upload-Commit-Fehler:', err.message);
+      finishResponse(500, { error: 'Datei konnte nicht gespeichert werden' });
+    } finally {
+      releaseOnce();
+    }
+  });
+
+  req.on('error', (err) => {
+    uploadError = err;
+  });
+
+  req.pipe(busboy);
+});
+
+app.get('/api/direkt-chats/:partnerId/dateien/:dateiId/download', authMiddleware, async (req, res) => {
+  const partnerId = Number(req.params.partnerId);
+  const dateiId = Number(req.params.dateiId);
+  const selfId = Number(req.user.id);
+  if (!Number.isInteger(partnerId) || partnerId <= 0 || partnerId === selfId || !Number.isInteger(dateiId) || dateiId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Anfrage' });
+  }
+  try {
+    const metaRes = await pool.query(
+      `SELECT id, dateiname, mime_type, groesse_bytes
+       FROM direkt_dateien
+       WHERE id = $1
+         AND ((sender_id = $2 AND empfaenger_id = $3) OR (sender_id = $3 AND empfaenger_id = $2))`,
+      [dateiId, selfId, partnerId]
+    );
+    if (metaRes.rowCount === 0) {
+      return res.status(404).json({ error: 'Datei nicht gefunden' });
+    }
+    const meta = metaRes.rows[0];
+    const safeMime = sanitizeMimeType(meta.mime_type);
+
+    res.setHeader('Content-Type', safeMime);
+    res.setHeader('Content-Disposition', buildContentDisposition(meta.dateiname));
+    res.setHeader('Content-Length', String(meta.groesse_bytes));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    const idxRes = await pool.query(
+      `SELECT chunk_index FROM direkt_datei_chunks
+       WHERE datei_id = $1
+       ORDER BY chunk_index ASC`,
+      [dateiId]
+    );
+
+    for (const row of idxRes.rows) {
+      if (res.destroyed) break;
+      const chunkRes = await pool.query(
+        'SELECT daten FROM direkt_datei_chunks WHERE datei_id = $1 AND chunk_index = $2',
+        [dateiId, row.chunk_index]
+      );
+      if (chunkRes.rowCount > 0) {
+        const buf = chunkRes.rows[0].daten;
+        if (!res.write(buf)) {
+          await new Promise(resolve => res.once('drain', resolve));
+        }
+      }
+    }
+    if (!res.destroyed) res.end();
+  } catch (err) {
+    console.error('DM-Download-Fehler:', err.message);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Datei konnte nicht heruntergeladen werden' });
+    } else if (!res.destroyed) {
+      res.destroy();
+    }
+  }
+});
+
+app.delete('/api/direkt-chats/:partnerId/dateien/:dateiId', authMiddleware, async (req, res) => {
+  const partnerId = Number(req.params.partnerId);
+  const dateiId = Number(req.params.dateiId);
+  const selfId = Number(req.user.id);
+  if (!Number.isInteger(partnerId) || partnerId <= 0 || partnerId === selfId || !Number.isInteger(dateiId) || dateiId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Anfrage' });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const fileRes = await client.query(
+      `SELECT id, nachricht_id, sender_id
+       FROM direkt_dateien
+       WHERE id = $1
+         AND ((sender_id = $2 AND empfaenger_id = $3) OR (sender_id = $3 AND empfaenger_id = $2))`,
+      [dateiId, selfId, partnerId]
+    );
+    if (fileRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Datei nicht gefunden' });
+    }
+    const file = fileRes.rows[0];
+    if (Number(file.sender_id) !== selfId) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ error: 'Keine Berechtigung zum Löschen dieser Datei' });
+    }
+
+    await client.query('DELETE FROM direkt_dateien WHERE id = $1', [dateiId]);
+    if (file.nachricht_id) {
+      await client.query(
+        `DELETE FROM direkt_nachrichten n
+         WHERE n.id = $1
+           AND TRIM(COALESCE(n.text, '')) = ''
+           AND NOT EXISTS (SELECT 1 FROM direkt_dateien d WHERE d.nachricht_id = n.id)`,
+        [file.nachricht_id]
+      );
+    }
+    await client.query('COMMIT');
+    res.json({ success: true });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    console.error(err);
+    res.status(500).json({ error: 'Datei konnte nicht gelöscht werden' });
+  } finally {
+    client.release();
   }
 });
 
