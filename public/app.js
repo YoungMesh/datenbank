@@ -637,7 +637,7 @@ function renderTaskChatDrawerHtml(task) {
   const isSending = chatSendingTaskId === taskIdNum;
 
   return `
-    <div id="chatDrawer-${taskIdNum}" class="task-chat-drawer" onclick="event.stopPropagation()">
+    <div id="chatDrawer-${taskIdNum}" class="task-chat-drawer" data-onclick="event.stopPropagation()">
       <div class="task-chat-header">
         <div class="task-chat-title-wrap">
           <span class="task-chat-title">Privater Ticket-Chat</span>
@@ -645,20 +645,20 @@ function renderTaskChatDrawerHtml(task) {
             ${buildChatParticipantsHtml(chatKey)}
           </div>
         </div>
-        <button type="button" onclick="closeTaskChat(event)" class="task-chat-close" title="Chat schließen" aria-label="Chat schließen">✕</button>
+        <button type="button" data-onclick="closeTaskChat(event)" class="task-chat-close" title="Chat schließen" aria-label="Chat schließen">✕</button>
       </div>
       <div id="chatMessages-${taskIdNum}" class="task-chat-messages">
         ${buildChatMessagesHtml(taskIdNum, chatKey)}
       </div>
-      <form class="task-chat-form" onsubmit="sendTaskChatMessage(${taskIdNum}, event)">
+      <form class="task-chat-form" data-onsubmit="sendTaskChatMessage(${taskIdNum}, event)">
         <textarea
           id="chatInput-${taskIdNum}"
           class="task-chat-input"
           rows="1"
           maxlength="2000"
           placeholder="Nachricht schreiben… (Enter = Senden)"
-          oninput="onChatDraftInput(${taskIdNum}, this.value)"
-          onkeydown="onChatInputKeydown(${taskIdNum}, event)"
+          data-oninput="onChatDraftInput(${taskIdNum}, this.value)"
+          data-onkeydown="onChatInputKeydown(${taskIdNum}, event)"
         >${escapeHtml(draft)}</textarea>
         <button id="chatSendBtn-${taskIdNum}" type="submit" class="task-chat-send" ${isSending ? 'disabled' : ''}>
           ${isSending ? 'Sendet…' : 'Senden'}
@@ -672,6 +672,7 @@ function renderTaskChatDrawerHtml(task) {
 function switchAuthTab(tab) {
   document.getElementById('authError').classList.add('hidden');
   const isLogin = tab === 'login';
+  ['authInfo', 'forgotForm', 'resetForm', 'verifyForm'].forEach(id => document.getElementById(id).classList.add('hidden'));
   document.getElementById('loginForm').classList.toggle('hidden', !isLogin);
   document.getElementById('registerForm').classList.toggle('hidden', isLogin);
   document.getElementById('tabLoginBtn').className = isLogin
@@ -721,6 +722,13 @@ async function handleRegister(e) {
         passwort: document.getElementById('regPassword').value
       })
     });
+    if (!data.token) {
+      // E-Mail-Bestätigung ist aktiv: erst Link anklicken, dann anmelden
+      document.getElementById('registerForm').reset();
+      switchAuthTab('login');
+      showAuthInfo(data.message);
+      return;
+    }
     sessionStorage.setItem('becker_jwt', data.token);
     sessionStorage.setItem('becker_user', JSON.stringify(data.user));
     await enterPortal(data.user);
@@ -819,7 +827,7 @@ function renderCreateChips() {
     return `
       <span class="selected-emp-chip">
         <span class="chip-name">${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}</span>
-        <button type="button" class="chip-remove" onclick="removeCreateAssignee(${Number(m.id)}, event)" title="Entfernen">×</button>
+        <button type="button" class="chip-remove" data-onclick="removeCreateAssignee(${Number(m.id)}, event)" title="Entfernen">×</button>
       </span>
     `;
   }).join('');
@@ -1020,6 +1028,7 @@ function setActiveView(view) {
       })
       .catch(() => {});
   }
+  if (activeView !== prevView) loadTasks({ force: true });
 }
 
 // === Mitarbeiter-Verzeichnis & Filter im Reiter "Mitarbeiter" ===
@@ -1131,7 +1140,7 @@ function renderEmpFilterDropdownList(empMap = null, deptTasks = null) {
 
   const showAllRow = !empFilterSearch.trim() && !empFilterOnlyOpen;
   const allRow = showAllRow ? `
-    <button type="button" onclick="selectEmployeeFilter('alle')" class="emp-filter-option ${selectedEmployeeId === 'alle' ? 'active' : ''}" role="option">
+    <button type="button" data-onclick="selectEmployeeFilter('alle')" class="emp-filter-option ${selectedEmployeeId === 'alle' ? 'active' : ''}" role="option">
       <span class="emp-avatar ${selectedEmployeeId === 'alle' ? 'is-selected' : ''}">★</span>
       <span class="emp-row-text">
         <span class="emp-row-name">${escapeHtml(selectedDeptFilter === 'alle' ? 'Alle Mitarbeiter' : `Alle in ${getDeptLabel(selectedDeptFilter)}`)}</span>
@@ -1146,7 +1155,7 @@ function renderEmpFilterDropdownList(empMap = null, deptTasks = null) {
     const active = Number(selectedEmployeeId) === emp.id;
     const stat = emp.open > 0 ? `${emp.open} offen` : (emp.total > 0 ? `${emp.total} erl.` : '0');
     return `
-      <button type="button" onclick="selectEmployeeFilter(${emp.id})" class="emp-filter-option ${active ? 'active' : ''}" role="option">
+      <button type="button" data-onclick="selectEmployeeFilter(${emp.id})" class="emp-filter-option ${active ? 'active' : ''}" role="option">
         <span class="emp-avatar ${active ? 'is-selected' : ''}">${escapeHtml(getInitials(emp.vorname, emp.nachname, emp.name))}</span>
         <span class="emp-row-text">
           <span class="emp-row-name">${escapeHtml(emp.name)}</span>
@@ -1314,7 +1323,9 @@ async function loadTasks({ silent = false, force = false } = {}) {
 
   isLoadingTasks = true;
   try {
-    const freshTasks = await apiFetch('/api/aufgaben');
+    // Ältere erledigte Aufgaben nur laden, wenn die Ansicht sie braucht
+    const needsHistory = activeView !== 'mine' || currentFilter === 'erledigt';
+    const freshTasks = await apiFetch(needsHistory ? '/api/aufgaben?alle=1' : '/api/aufgaben');
     const stillBlocked = silent && (openPopoverTaskId !== null || openInfoTaskId !== null || openChatTaskId !== null || isSavingReassign || empFilterDropdownOpen || isCalendarBlockingRefresh());
 
     syncUnreadSoundState(freshTasks, { allowSound: hasLoadedInitialTasks });
@@ -1602,6 +1613,7 @@ function setFilter(f) {
     if (btn) btn.className = key === f ? 'filter-pill active' : 'filter-pill';
   });
   renderTasks();
+  loadTasks({ force: true });
 }
 
 function formatDateTime(iso) {
@@ -1720,10 +1732,10 @@ function renderTasks({ animateNew = false } = {}) {
     const showChat = isBossTask || hasMultipleAssignees || Number(t.chat_anzahl || 0) > 0 || unreadCount > 0;
 
     const buildReassignPopoverHtml = (alignRight = false) => isPopoverOpen ? `
-      <div id="popover-${taskIdNum}" class="assignee-popover ${alignRight ? 'assignee-popover--right' : ''}" onclick="event.stopPropagation()">
+      <div id="popover-${taskIdNum}" class="assignee-popover ${alignRight ? 'assignee-popover--right' : ''}" data-onclick="event.stopPropagation()">
         <div style="font-size:11px;font-weight:600;color:#6e6e73;margin:0 2px 6px;">Übertragen oder zusätzlich senden:</div>
         ${showPopoverDept ? `
-          <select onchange="onPopoverDeptChange(${taskIdNum}, this.value)" class="picker-dept-select" aria-label="Abteilung filtern">
+          <select data-onchange="onPopoverDeptChange(${taskIdNum}, this.value)" class="picker-dept-select" aria-label="Abteilung filtern">
             ${popoverDeptOptions.map(k => `<option value="${escapeHtml(k)}" ${k === popoverDeptFilter ? 'selected' : ''}>${escapeHtml(getDeptLabel(k))}</option>`).join('')}
           </select>
         ` : ''}
@@ -1731,14 +1743,14 @@ function renderTasks({ animateNew = false } = {}) {
           <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
           </svg>
-          <input id="popoverSearch-${taskIdNum}" type="text" autocomplete="off" value="${escapeHtml(popoverSearch)}" placeholder="Mitarbeiter suchen…" oninput="onPopoverSearchInput(${taskIdNum}, this.value)" class="picker-search-input" />
+          <input id="popoverSearch-${taskIdNum}" type="text" autocomplete="off" value="${escapeHtml(popoverSearch)}" placeholder="Mitarbeiter suchen…" data-oninput="onPopoverSearchInput(${taskIdNum}, this.value)" class="picker-search-input" />
         </div>
         <div id="popoverList-${taskIdNum}" style="max-height:185px;overflow-y:auto;">${buildPopoverListHtml(t)}</div>
         <div class="create-picker-footer">
           <span id="popoverCount-${taskIdNum}">${popoverDraftIds.size} ausgew.</span>
           <div style="display:flex;gap:6px;">
-            <button type="button" onclick="closeAssigneePopover(event)" class="popover-cancel">Abbrechen</button>
-            <button type="button" onclick="saveReassign(${taskIdNum}, event)" class="popover-save">Speichern</button>
+            <button type="button" data-onclick="closeAssigneePopover(event)" class="popover-cancel">Abbrechen</button>
+            <button type="button" data-onclick="saveReassign(${taskIdNum}, event)" class="popover-save">Speichern</button>
           </div>
         </div>
       </div>
@@ -1756,14 +1768,14 @@ function renderTasks({ animateNew = false } = {}) {
             <span class="assignee-multi-wrap">
               ${assigneePillsHtml}
               <span class="assignee-popover-wrap">
-                <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-change-btn" title="Zuweisung ändern">Ändern ▾</button>
+                <button type="button" data-onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-change-btn" title="Zuweisung ändern">Ändern ▾</button>
                 ${buildReassignPopoverHtml(false)}
               </span>
             </span>
           `
           : `
             <span class="assignee-popover-wrap">
-              <button type="button" onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-trigger">
+              <button type="button" data-onclick="toggleAssigneePopover(${taskIdNum}, event)" class="assignee-trigger">
                 ${escapeHtml(t.empfaenger_name)} <span class="picker-caret">▾</span>
               </button>
               ${buildReassignPopoverHtml(false)}
@@ -1776,13 +1788,13 @@ function renderTasks({ animateNew = false } = {}) {
     const infoActionHtml = !isBossTask ? `
       <span class="task-info-wrap assignee-popover-wrap">
         <button type="button"
-          onclick="toggleInfoPopover(${taskIdNum}, event)"
+          data-onclick="toggleInfoPopover(${taskIdNum}, event)"
           class="task-info-btn ${isInfoOpen ? 'active' : ''}"
           title="Aufgaben-Infos anzeigen"
           aria-label="Aufgaben-Infos anzeigen"
           aria-expanded="${isInfoOpen}">i</button>
         ${isInfoOpen ? `
-          <div class="task-info-popover" onclick="event.stopPropagation()">
+          <div class="task-info-popover" data-onclick="event.stopPropagation()">
             <div class="task-info-popover-title">Aufgabendetails</div>
             <div class="task-info-row">
               <span class="task-info-label">Erteilt von</span>
@@ -1792,7 +1804,7 @@ function renderTasks({ animateNew = false } = {}) {
               <span class="task-info-label">Zugewiesen an${hasMultipleAssignees ? ` (${assignees.length})` : ''}</span>
               <span class="task-info-value-row">
                 <span class="task-info-value">${escapeHtml(assignees.map(a => a.name).join(', '))}</span>
-                ${isBoss && allMitarbeiter.length > 0 ? `<button type="button" onclick="openReassignFromInfo(${taskIdNum}, event)" class="assignee-action-link">Ändern</button>` : ''}
+                ${isBoss && allMitarbeiter.length > 0 ? `<button type="button" data-onclick="openReassignFromInfo(${taskIdNum}, event)" class="assignee-action-link">Ändern</button>` : ''}
               </span>
             </div>
             <div class="task-info-row">
@@ -1813,7 +1825,7 @@ function renderTasks({ animateNew = false } = {}) {
       <div class="task-chat-bar ${isBossTask ? '' : 'task-chat-bar--standalone'}">
         <button
           type="button"
-          onclick="toggleTaskChat(${taskIdNum}, event)"
+          data-onclick="toggleTaskChat(${taskIdNum}, event)"
           class="task-chat-toggle ${isChatOpen ? 'active' : ''}"
           aria-expanded="${isChatOpen}"
         >
@@ -1841,11 +1853,11 @@ function renderTasks({ animateNew = false } = {}) {
             <h3 class="font-serif text-lg font-medium ${isDone ? 'line-through text-subtle' : 'text-ink'}">${escapeHtml(t.titel)}</h3>
           </div>
           <div class="flex items-center gap-2">
-            <button type="button" onclick="toggleTaskStatus(${taskIdNum}, '${isDone ? 'erledigt' : 'offen'}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
+            <button type="button" data-onclick="toggleTaskStatus(${taskIdNum}, '${isDone ? 'erledigt' : 'offen'}')" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${isDone ? 'bg-sand border-sandBorder text-muted' : 'bg-sage text-white border-sage hover:opacity-90'}">
               ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
             </button>
             ${infoActionHtml}
-            ${canDelete ? `<button type="button" onclick="deleteTask(${taskIdNum})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
+            ${canDelete ? `<button type="button" data-onclick="deleteTask(${taskIdNum})" class="px-2.5 py-1.5 rounded-xl text-xs text-red-600 hover:bg-red-50 border border-transparent hover:border-red-200" title="Löschen">✕</button>` : ''}
           </div>
         </div>
         ${safeDescHtml ? `<div class="task-desc-content text-sm text-muted mt-2 leading-relaxed">${safeDescHtml}</div>` : ''}

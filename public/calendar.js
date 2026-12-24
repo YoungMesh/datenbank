@@ -259,7 +259,7 @@ function renderCalEmpControls() {
     if (banner) {
       banner.innerHTML = `
         <span>Ansicht: Kalender von <strong>${escapeHtml(name)}</strong></span>
-        <button type="button" onclick="selectCalEmployee('alle')" class="assignee-action-link">Alle Mitarbeiter zeigen</button>
+        <button type="button" data-onclick="selectCalEmployee('alle')" class="assignee-action-link">Alle Mitarbeiter zeigen</button>
       `;
       banner.classList.remove('hidden');
     }
@@ -297,7 +297,7 @@ function renderCalEmpDropdownList() {
 
   const allLabel = calSelectedDept === 'alle' ? 'Alle Mitarbeiter' : `Alle in ${getDeptLabel(calSelectedDept)}`;
   const allRow = !calEmpSearch.trim() ? `
-    <button type="button" onclick="selectCalEmployee('alle')" class="emp-filter-option ${calSelectedEmpId === 'alle' ? 'active' : ''}">
+    <button type="button" data-onclick="selectCalEmployee('alle')" class="emp-filter-option ${calSelectedEmpId === 'alle' ? 'active' : ''}">
       <span class="emp-avatar ${calSelectedEmpId === 'alle' ? 'is-selected' : ''}">★</span>
       <span class="emp-row-text"><span class="emp-row-name">${escapeHtml(allLabel)}</span></span>
     </button>
@@ -307,7 +307,7 @@ function renderCalEmpDropdownList() {
     const active = Number(calSelectedEmpId) === emp.id;
     const stat = emp.open > 0 ? `${emp.open} offen` : '0';
     return `
-      <button type="button" onclick="selectCalEmployee(${emp.id})" class="emp-filter-option ${active ? 'active' : ''}">
+      <button type="button" data-onclick="selectCalEmployee(${emp.id})" class="emp-filter-option ${active ? 'active' : ''}">
         <span class="emp-avatar ${active ? 'is-selected' : ''}">${escapeHtml(getInitials(emp.vorname, emp.nachname, emp.name))}</span>
         <span class="emp-row-text">
           <span class="emp-row-name">${escapeHtml(emp.name)}</span>
@@ -386,7 +386,7 @@ function renderCalNoDateList(noDateTasks) {
   }
 
   listEl.innerHTML = noDateTasks.map(t => `
-    <button type="button" class="cal-nodate-item" onclick="openCalDetailModal(${Number(t.id)})">
+    <button type="button" class="cal-nodate-item" data-onclick="openCalDetailModal(${Number(t.id)})">
       <span class="cal-nodate-item-title">${escapeHtml(t.titel)}</span>
       <span class="cal-nodate-item-meta">${escapeHtml(t.empfaenger_name)} · ${escapeHtml(t.prioritaet)}</span>
     </button>
@@ -546,7 +546,7 @@ function renderCalendar() {
                   class="${barClasses}"
                   style="grid-column: ${seg.startCol} / span ${seg.colSpan};"
                   title="${escapeHtml(tooltip)}"
-                  onclick="openCalDetailModal(${Number(t.id)})">
+                  data-onclick="openCalDetailModal(${Number(t.id)})">
                   <span class="cal-bar-left">
                     ${seg.clippedStart ? '<span class="cal-bar-cont-mark" aria-hidden="true">◂</span>' : ''}
                     ${showOwnerChip ? `<span class="cal-bar-owner">${escapeHtml(getInitials('', '', t.empfaenger_name))}</span>` : ''}
@@ -562,7 +562,7 @@ function renderCalendar() {
     const addRowHtml = calMode === 'month' ? '' : `
       <div class="cal-add-row cal-grid-cols">
         ${days.map((d, i) => `
-          <button type="button" class="cal-day-add-btn" onclick="openCalCreateModal('${toDateKey(d)}')">
+          <button type="button" class="cal-day-add-btn" data-onclick="openCalCreateModal('${toDateKey(d)}')">
             ${i >= 5 ? '+ Neu' : '+ Aufgabe hinzufügen'}
           </button>
         `).join('')}
@@ -609,7 +609,7 @@ function openCalDetailModal(taskId) {
           </option>
         `).join('')}
       </select>
-      <button type="button" onclick="handleCalReassign(${numericId})" class="cal-ghost-btn">Zuweisen</button>
+      <button type="button" data-onclick="handleCalReassign(${numericId})" class="cal-ghost-btn">Zuweisen</button>
     </div>
   ` : '';
 
@@ -636,8 +636,8 @@ function openCalDetailModal(taskId) {
     ${reassignHtml}
 
     <div class="cal-modal-actions mt-4">
-      ${canDelete ? `<button type="button" onclick="handleCalDelete(${numericId})" class="cal-ghost-btn text-red-600">Löschen</button>` : ''}
-      <button type="button" onclick="handleCalToggleStatus(${numericId}, '${isDone ? 'erledigt' : 'offen'}')" class="cal-primary-btn">
+      ${canDelete ? `<button type="button" data-onclick="handleCalDelete(${numericId})" class="cal-ghost-btn text-red-600">Löschen</button>` : ''}
+      <button type="button" data-onclick="handleCalToggleStatus(${numericId}, '${isDone ? 'erledigt' : 'offen'}')" class="cal-primary-btn">
         ${isDone ? '↺ Wieder öffnen' : '✓ Erledigt'}
       </button>
     </div>

@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#f5f5f7" />
   <title>Becker Solingen – Aufgabenportal</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="tailwind-config.js"></script>
   <link rel="icon" type="image/jpeg" href="/icon.jpg?v=1">
   <link rel="apple-touch-icon" href="/icon.jpg?v=1">
   <link rel="stylesheet" href="custom.css" />
   <link rel="stylesheet" href="calendar.css" />
+  <!-- Nach den eigenen Styles, wie zuvor beim CDN. Neu bauen: npm run build:css -->
+  <link rel="stylesheet" href="tailwind.css" />
 </head>
 <body class="min-h-screen antialiased">
 
@@ -42,18 +42,20 @@
       <!-- Rechte Formular-Spalte -->
       <div class="md:col-span-3 p-7 sm:p-10 bg-cream flex flex-col justify-center">
         <div class="flex gap-2 p-1 bg-sand rounded-xl border border-sandBorder w-fit mb-6">
-          <button id="tabLoginBtn" type="button" onclick="switchAuthTab('login')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm">
+          <button id="tabLoginBtn" type="button" data-onclick="switchAuthTab('login')" class="px-4 py-2 rounded-lg text-sm font-semibold bg-white text-ink shadow-sm">
             Anmelden
           </button>
-          <button id="tabRegisterBtn" type="button" onclick="switchAuthTab('register')" class="px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink">
+          <button id="tabRegisterBtn" type="button" data-onclick="switchAuthTab('register')" class="px-4 py-2 rounded-lg text-sm font-medium text-muted hover:text-ink">
             Neuer Mitarbeiter
           </button>
         </div>
 
         <div id="authError" class="hidden mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm"></div>
 
+        <div id="authInfo" role="status" class="hidden mb-4 p-3 rounded-xl bg-sand border border-sandBorder text-ink text-sm"></div>
+
         <!-- Login Form -->
-        <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
+        <form id="loginForm" data-onsubmit="handleLogin(event)" class="space-y-4">
           <div>
             <label class="block text-xs font-semibold uppercase tracking-wider text-muted mb-1.5">Geschäftliche E-Mail</label>
             <input id="loginEmail" type="email" required autocomplete="email" placeholder="name@becker-solingen.de" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder focus:outline-none focus:border-bronze text-sm" />
@@ -65,10 +67,38 @@
           <button type="submit" class="w-full py-3.5 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-md">
             Ins Aufgabenportal einloggen →
           </button>
+          <button type="button" id="forgotLink" data-onclick="showAuthForm('forgotForm')" class="hidden text-xs text-muted underline hover:text-ink">Passwort vergessen?</button>
+        </form>
+
+        <form id="forgotForm" data-onsubmit="handleForgot(event)" class="hidden space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1" for="forgotEmail">Geschäftliche E-Mail</label>
+            <input id="forgotEmail" type="email" required autocomplete="email" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder text-sm" />
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition">Link zum Zurücksetzen senden</button>
+          <button type="button" data-onclick="switchAuthTab('login')" class="text-xs text-muted underline hover:text-ink">Zurück zur Anmeldung</button>
+        </form>
+
+        <form id="resetForm" data-onsubmit="handleReset(event)" class="hidden space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1" for="resetPassword">Neues Passwort</label>
+            <input id="resetPassword" type="password" required autocomplete="new-password" maxlength="128" minlength="8" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder text-sm" />
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition">Passwort speichern</button>
+        </form>
+
+        <form id="verifyForm" data-onsubmit="handleVerify(event)" class="hidden space-y-4">
+          <p class="text-sm text-muted">Zur Bestätigung bitte das bei der Registrierung gewählte Passwort eingeben.</p>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1" for="verifyPassword">Passwort</label>
+            <input id="verifyPassword" type="password" required autocomplete="current-password" maxlength="128"  class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder text-sm" />
+          </div>
+          <button type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition">E-Mail bestätigen</button>
+          <button type="button" data-onclick="switchAuthTab('login')" class="text-xs text-muted underline hover:text-ink">Zurück zur Anmeldung</button>
         </form>
 
         <!-- Register Form (Rolle immer serverseitig als Mitarbeiter vergeben) -->
-        <form id="registerForm" onsubmit="handleRegister(event)" class="hidden space-y-3.5">
+        <form id="registerForm" data-onsubmit="handleRegister(event)" class="hidden space-y-3.5">
           <div class="grid grid-cols-2 gap-3">
             <div>
               <label class="block text-xs font-semibold text-muted mb-1">Vorname</label>
@@ -98,6 +128,10 @@
             Konto anlegen &amp; starten →
           </button>
         </form>
+        <p class="mt-6 flex gap-4">
+          <a href="impressum.html" class="text-xs text-muted underline hover:text-ink">Impressum</a>
+          <a href="datenschutz.html" class="text-xs text-muted underline hover:text-ink">Datenschutz</a>
+        </p>
       </div>
     </div>
   </div>
@@ -116,7 +150,10 @@
             <div id="currentUserName" class="text-sm font-semibold text-ink"></div>
             <div id="currentUserMeta" class="text-xs text-muted"></div>
           </div>
-          <button type="button" onclick="logout()" class="px-3.5 py-2 rounded-xl border border-sandBorder bg-sand hover:bg-ink hover:text-cream text-xs font-semibold transition">
+          <button type="button" data-onclick="openPasswordDialog()" class="px-3.5 py-2 rounded-xl border border-sandBorder bg-sand text-xs font-semibold">
+            Passwort
+          </button>
+          <button type="button" data-onclick="logout()" class="px-3.5 py-2 rounded-xl border border-sandBorder bg-sand hover:bg-ink hover:text-cream text-xs font-semibold transition">
             Abmelden
           </button>
         </div>
@@ -127,15 +164,15 @@
       <!-- Zentrale Reiter-Navigation (Kalender für alle; Mitarbeiter nur für Vorgesetzte) -->
       <div id="portalViewNav" class="portal-view-nav mb-6">
         <div class="view-tabs-bar" role="tablist" aria-label="Portalansicht">
-          <button type="button" id="tabViewMine" role="tab" aria-selected="true" onclick="setActiveView('mine')" class="portal-tab-btn active">
+          <button type="button" id="tabViewMine" role="tab" aria-selected="true" data-onclick="setActiveView('mine')" class="portal-tab-btn active">
             <span>Meine Aufgaben</span>
             <span id="tabMineCount" class="tab-badge" title="Offene Aufgaben">0</span>
           </button>
-          <button type="button" id="tabViewEmployees" role="tab" aria-selected="false" onclick="setActiveView('employees')" class="portal-tab-btn hidden" hidden>
+          <button type="button" id="tabViewEmployees" role="tab" aria-selected="false" data-onclick="setActiveView('employees')" class="portal-tab-btn hidden" hidden>
             <span>Mitarbeiter</span>
             <span id="tabEmployeesCount" class="tab-badge" title="Offene Aufgaben">0</span>
           </button>
-          <button type="button" id="tabViewCalendar" role="tab" aria-selected="false" onclick="setActiveView('calendar')" class="portal-tab-btn">
+          <button type="button" id="tabViewCalendar" role="tab" aria-selected="false" data-onclick="setActiveView('calendar')" class="portal-tab-btn">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
               <line x1="16" y1="2" x2="16" y2="6"></line>
@@ -176,7 +213,7 @@
             <h2 class="font-serif text-xl font-medium mb-1">Neue Aufgabe</h2>
             <p id="taskFormHint" class="text-xs text-muted mb-5">Eigene Aufgabe festlegen</p>
 
-            <form onsubmit="handleCreateTask(event)" class="space-y-4">
+            <form data-onsubmit="handleCreateTask(event)" class="space-y-4">
               <div>
                 <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
                 <input id="taskTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm focus:outline-none focus:border-bronze" />
@@ -186,14 +223,14 @@
                 <label class="block text-xs font-semibold text-muted mb-1">Beschreibung</label>
                 <div class="rich-editor rounded-xl border border-sandBorder bg-white overflow-hidden">
                   <div class="rich-toolbar flex flex-wrap items-center gap-1 px-2 py-1.5 bg-[#f5f5f7] border-b border-sandBorder">
-                    <button type="button" onclick="formatDesc('bold')" title="Fett (Strg+B)" class="rich-btn"><b>B</b></button>
-                    <button type="button" onclick="formatDesc('italic')" title="Kursiv (Strg+I)" class="rich-btn"><i>I</i></button>
-                    <button type="button" onclick="formatDesc('underline')" title="Unterstrichen (Strg+U)" class="rich-btn"><u>U</u></button>
+                    <button type="button" data-onclick="formatDesc('bold')" title="Fett (Strg+B)" class="rich-btn"><b>B</b></button>
+                    <button type="button" data-onclick="formatDesc('italic')" title="Kursiv (Strg+I)" class="rich-btn"><i>I</i></button>
+                    <button type="button" data-onclick="formatDesc('underline')" title="Unterstrichen (Strg+U)" class="rich-btn"><u>U</u></button>
                     <span class="w-px h-4 bg-black/10 mx-1"></span>
-                    <button type="button" onclick="formatDesc('insertUnorderedList')" title="Stichpunkte" class="rich-btn">• Liste</button>
-                    <button type="button" onclick="formatDesc('insertOrderedList')" title="Nummerierung" class="rich-btn">1. Liste</button>
+                    <button type="button" data-onclick="formatDesc('insertUnorderedList')" title="Stichpunkte" class="rich-btn">• Liste</button>
+                    <button type="button" data-onclick="formatDesc('insertOrderedList')" title="Nummerierung" class="rich-btn">1. Liste</button>
                     <span class="w-px h-4 bg-black/10 mx-1"></span>
-                    <button type="button" onclick="formatDesc('removeFormat')" title="Formatierung entfernen" class="rich-btn text-xs">✕</button>
+                    <button type="button" data-onclick="formatDesc('removeFormat')" title="Formatierung entfernen" class="rich-btn text-xs">✕</button>
                   </div>
                   <div id="taskDesc" contenteditable="true" data-placeholder="Details, Stückzahlen oder Hinweise..." class="rich-input px-3.5 py-2.5 text-sm outline-none"></div>
                 </div>
@@ -206,14 +243,14 @@
                     Zuweisen an <span id="assigneeCount" class="font-normal text-[#6e6e73]">(1)</span>
                   </label>
                   <div class="flex items-center gap-2.5">
-                    <button type="button" id="createChipsClearBtn" onclick="setCreateAssigneesMode('clear')" class="assignee-action-link is-muted hidden">Leeren</button>
-                    <button type="button" onclick="setCreateAssigneesMode('self')" class="assignee-action-link">Nur ich</button>
+                    <button type="button" id="createChipsClearBtn" data-onclick="setCreateAssigneesMode('clear')" class="assignee-action-link is-muted hidden">Leeren</button>
+                    <button type="button" data-onclick="setCreateAssigneesMode('self')" class="assignee-action-link">Nur ich</button>
                   </div>
                 </div>
 
                 <div id="createSelectedChips"></div>
 
-                <button type="button" id="createPickerTrigger" onclick="toggleCreatePicker(event)" class="create-picker-trigger">
+                <button type="button" id="createPickerTrigger" data-onclick="toggleCreatePicker(event)" class="create-picker-trigger">
                   <span class="inline-flex items-center gap-2">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <circle cx="11" cy="11" r="8"></circle>
@@ -226,8 +263,8 @@
 
                 <div id="createAssigneePanel" class="hidden">
                   <div id="createDeptRow" class="create-dept-row hidden">
-                    <select id="createDeptSelect" onchange="onCreateDeptChange(this.value)" class="picker-dept-select" aria-label="Abteilung filtern"></select>
-                    <button type="button" id="createAddDeptBtn" onclick="addCreateSelectedDept()" class="add-dept-btn hidden">+ Abteilung</button>
+                    <select id="createDeptSelect" data-onchange="onCreateDeptChange(this.value)" class="picker-dept-select" aria-label="Abteilung filtern"></select>
+                    <button type="button" id="createAddDeptBtn" data-onclick="addCreateSelectedDept()" class="add-dept-btn hidden">+ Abteilung</button>
                   </div>
 
                   <div class="picker-search-wrap">
@@ -235,15 +272,15 @@
                       <circle cx="11" cy="11" r="8"></circle>
                       <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
-                    <input id="createAssigneeSearch" type="text" autocomplete="off" placeholder="Name, E-Mail oder Abteilung…" oninput="onCreateSearchInput(this.value)" class="picker-search-input" />
-                    <button type="button" id="createSearchClearBtn" onclick="clearCreateSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
+                    <input id="createAssigneeSearch" type="text" autocomplete="off" placeholder="Name, E-Mail oder Abteilung…" data-oninput="onCreateSearchInput(this.value)" class="picker-search-input" />
+                    <button type="button" id="createSearchClearBtn" data-onclick="clearCreateSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
                   </div>
 
                   <div class="create-quick-bar">
                     <span class="picker-hint">Schnellauswahl:</span>
                     <div class="flex items-center gap-2.5">
-                      <button type="button" onclick="setCreateAssigneesMode('team')" class="assignee-action-link">Nur MA</button>
-                      <button type="button" onclick="setCreateAssigneesMode('all')" class="assignee-action-link">Alle</button>
+                      <button type="button" data-onclick="setCreateAssigneesMode('team')" class="assignee-action-link">Nur MA</button>
+                      <button type="button" data-onclick="setCreateAssigneesMode('all')" class="assignee-action-link">Alle</button>
                     </div>
                   </div>
 
@@ -251,7 +288,7 @@
 
                   <div class="create-picker-footer">
                     <span id="createPickerFooterCount">1 ausgewählt</span>
-                    <button type="button" onclick="closeCreatePicker()" class="picker-done-btn">Fertig</button>
+                    <button type="button" data-onclick="closeCreatePicker()" class="picker-done-btn">Fertig</button>
                   </div>
                 </div>
               </div>
@@ -281,14 +318,14 @@
           <div class="lg:col-span-2 space-y-4">
             <div id="taskFilterBar">
               <div class="task-filter-group">
-                <button type="button" onclick="setFilter('alle')" id="f-alle" class="filter-pill active">Alle</button>
-                <button type="button" onclick="setFilter('offen')" id="f-offen" class="filter-pill">Offen</button>
-                <button type="button" onclick="setFilter('vorgesetzter')" id="f-vorgesetzter" class="filter-pill">Vom Vorgesetzten</button>
-                <button type="button" onclick="setFilter('selbst')" id="f-selbst" class="filter-pill">Selbst festgelegt</button>
-                <button type="button" onclick="setFilter('erledigt')" id="f-erledigt" class="filter-pill">Erledigt</button>
+                <button type="button" data-onclick="setFilter('alle')" id="f-alle" class="filter-pill active">Alle</button>
+                <button type="button" data-onclick="setFilter('offen')" id="f-offen" class="filter-pill">Offen</button>
+                <button type="button" data-onclick="setFilter('vorgesetzter')" id="f-vorgesetzter" class="filter-pill">Vom Vorgesetzten</button>
+                <button type="button" data-onclick="setFilter('selbst')" id="f-selbst" class="filter-pill">Selbst festgelegt</button>
+                <button type="button" data-onclick="setFilter('erledigt')" id="f-erledigt" class="filter-pill">Erledigt</button>
               </div>
 
-              <button type="button" onclick="loadTasks({ force: true })" class="refresh-link-btn">
+              <button type="button" data-onclick="loadTasks({ force: true })" class="refresh-link-btn">
                 ↻ Aktualisieren
               </button>
             </div>
@@ -301,10 +338,10 @@
               </div>
 
               <div class="emp-filter-controls">
-                <select id="empFilterDeptSelect" onchange="onEmpFilterDeptChange(this.value)" class="picker-dept-select hidden" aria-label="Nach Abteilung filtern"></select>
+                <select id="empFilterDeptSelect" data-onchange="onEmpFilterDeptChange(this.value)" class="picker-dept-select hidden" aria-label="Nach Abteilung filtern"></select>
 
                 <div id="empFilterComboboxWrap">
-                  <button type="button" id="empFilterTrigger" onclick="toggleEmpFilterDropdown(event)" class="emp-filter-trigger" aria-haspopup="listbox" aria-expanded="false">
+                  <button type="button" id="empFilterTrigger" data-onclick="toggleEmpFilterDropdown(event)" class="emp-filter-trigger" aria-haspopup="listbox" aria-expanded="false">
                     <span class="emp-trigger-left">
                       <span id="empFilterTriggerDot" class="trigger-dot hidden"></span>
                       <span id="empFilterTriggerLabel">Alle Mitarbeiter</span>
@@ -315,19 +352,19 @@
                     </span>
                   </button>
 
-                  <div id="empFilterDropdown" class="hidden" onclick="event.stopPropagation()">
+                  <div id="empFilterDropdown" class="hidden" data-onclick="event.stopPropagation()">
                     <div class="picker-search-wrap">
                       <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="11" cy="11" r="8"></circle>
                         <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                       </svg>
-                      <input id="empFilterSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" oninput="onEmpFilterSearchInput(this.value)" class="picker-search-input" />
-                      <button type="button" id="empFilterSearchClearBtn" onclick="clearEmpFilterSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
+                      <input id="empFilterSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onEmpFilterSearchInput(this.value)" class="picker-search-input" />
+                      <button type="button" id="empFilterSearchClearBtn" data-onclick="clearEmpFilterSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
                     </div>
 
                     <div class="emp-dropdown-subbar">
                       <label class="emp-only-open-label">
-                        <input type="checkbox" id="empFilterOnlyOpen" class="assignee-check" onchange="onEmpFilterOnlyOpenChange(this.checked)" />
+                        <input type="checkbox" id="empFilterOnlyOpen" class="assignee-check" data-onchange="onEmpFilterOnlyOpenChange(this.checked)" />
                         <span>Nur mit offenen Aufgaben</span>
                       </label>
                       <span class="picker-hint">Offene zuerst</span>
@@ -337,7 +374,7 @@
                   </div>
                 </div>
 
-                <button type="button" id="empFilterResetBtn" onclick="resetEmployeeFilters()" class="emp-filter-reset hidden">
+                <button type="button" id="empFilterResetBtn" data-onclick="resetEmployeeFilters()" class="emp-filter-reset hidden">
                   × Zurücksetzen
                 </button>
 
@@ -356,14 +393,14 @@
           <!-- Obere Kalender-Toolbar -->
           <div id="calToolbar" class="cal-toolbar">
             <div class="cal-toolbar-left">
-              <button type="button" id="calAddBtn" onclick="openCalCreateModal()" class="cal-primary-btn">
+              <button type="button" id="calAddBtn" data-onclick="openCalCreateModal()" class="cal-primary-btn">
                 + Aufgabe hinzufügen
               </button>
 
               <div class="cal-nav-group">
-                <button type="button" onclick="shiftCalendarPeriod(-1)" class="cal-icon-btn" aria-label="Vorheriger Zeitraum">‹</button>
-                <button type="button" onclick="goCalendarToday()" class="cal-today-btn">Heute</button>
-                <button type="button" onclick="shiftCalendarPeriod(1)" class="cal-icon-btn" aria-label="Nächster Zeitraum">›</button>
+                <button type="button" data-onclick="shiftCalendarPeriod(-1)" class="cal-icon-btn" aria-label="Vorheriger Zeitraum">‹</button>
+                <button type="button" data-onclick="goCalendarToday()" class="cal-today-btn">Heute</button>
+                <button type="button" data-onclick="shiftCalendarPeriod(1)" class="cal-icon-btn" aria-label="Nächster Zeitraum">›</button>
               </div>
 
               <h2 id="calPeriodLabel" class="cal-period-title"></h2>
@@ -371,22 +408,22 @@
 
             <div class="cal-toolbar-right">
               <div class="cal-nodate-wrap">
-                <button type="button" id="calNoDateBtn" onclick="toggleCalNoDatePopover(event)" class="cal-ghost-btn">
+                <button type="button" id="calNoDateBtn" data-onclick="toggleCalNoDatePopover(event)" class="cal-ghost-btn">
                   Kein Datum (<span id="calNoDateCount">0</span>)
                 </button>
-                <div id="calNoDatePopover" class="cal-nodate-popover hidden" onclick="event.stopPropagation()">
+                <div id="calNoDatePopover" class="cal-nodate-popover hidden" data-onclick="event.stopPropagation()">
                   <div class="cal-nodate-head">Aufgaben ohne Frist</div>
                   <div id="calNoDateList" class="cal-nodate-list"></div>
                 </div>
               </div>
 
               <div class="cal-mode-switch" role="group" aria-label="Kalenderzeitraum">
-                <button type="button" id="calModeWeek" onclick="setCalendarMode('week')" class="cal-mode-btn active">Woche</button>
-                <button type="button" id="calModeTwoWeeks" onclick="setCalendarMode('twoweeks')" class="cal-mode-btn">2 Wochen</button>
-                <button type="button" id="calModeMonth" onclick="setCalendarMode('month')" class="cal-mode-btn">Monat</button>
+                <button type="button" id="calModeWeek" data-onclick="setCalendarMode('week')" class="cal-mode-btn active">Woche</button>
+                <button type="button" id="calModeTwoWeeks" data-onclick="setCalendarMode('twoweeks')" class="cal-mode-btn">2 Wochen</button>
+                <button type="button" id="calModeMonth" data-onclick="setCalendarMode('month')" class="cal-mode-btn">Monat</button>
               </div>
 
-              <button type="button" onclick="loadTasks({ force: true })" class="cal-ghost-btn" title="Kalender aktualisieren">
+              <button type="button" data-onclick="loadTasks({ force: true })" class="cal-ghost-btn" title="Kalender aktualisieren">
                 ↻
               </button>
             </div>
@@ -396,28 +433,28 @@
           <div class="cal-subbar">
             <div id="calScopeBar" class="cal-scope-bar hidden">
               <div class="cal-mode-switch" role="group" aria-label="Kalender-Bereich">
-                <button type="button" id="calScopeMine" onclick="setCalScope('mine')" class="cal-mode-btn active">Mein Kalender</button>
-                <button type="button" id="calScopeEmployees" onclick="setCalScope('employees')" class="cal-mode-btn">Mitarbeiter</button>
+                <button type="button" id="calScopeMine" data-onclick="setCalScope('mine')" class="cal-mode-btn active">Mein Kalender</button>
+                <button type="button" id="calScopeEmployees" data-onclick="setCalScope('employees')" class="cal-mode-btn">Mitarbeiter</button>
               </div>
 
-              <select id="calEmpDeptSelect" onchange="onCalDeptChange(this.value)" class="picker-dept-select hidden" aria-label="Abteilung filtern"></select>
+              <select id="calEmpDeptSelect" data-onchange="onCalDeptChange(this.value)" class="picker-dept-select hidden" aria-label="Abteilung filtern"></select>
 
               <div id="calEmpWrap" class="cal-emp-wrap hidden">
-                <button type="button" id="calEmpTrigger" onclick="toggleCalEmpDropdown(event)" class="emp-filter-trigger" aria-haspopup="listbox" aria-expanded="false">
+                <button type="button" id="calEmpTrigger" data-onclick="toggleCalEmpDropdown(event)" class="emp-filter-trigger" aria-haspopup="listbox" aria-expanded="false">
                   <span class="emp-trigger-left">
                     <span id="calEmpTriggerDot" class="trigger-dot hidden"></span>
                     <span id="calEmpTriggerLabel">Alle Mitarbeiter</span>
                   </span>
                   <span class="picker-caret">▾</span>
                 </button>
-                <div id="calEmpDropdown" class="cal-emp-dropdown hidden" onclick="event.stopPropagation()">
+                <div id="calEmpDropdown" class="cal-emp-dropdown hidden" data-onclick="event.stopPropagation()">
                   <div class="picker-search-wrap" style="margin-bottom:6px;">
                     <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <circle cx="11" cy="11" r="8"></circle>
                       <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                     </svg>
-                    <input id="calEmpSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" oninput="onCalEmpSearchInput(this.value)" class="picker-search-input" />
-                    <button type="button" id="calEmpSearchClearBtn" onclick="clearCalEmpSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
+                    <input id="calEmpSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onCalEmpSearchInput(this.value)" class="picker-search-input" />
+                    <button type="button" id="calEmpSearchClearBtn" data-onclick="clearCalEmpSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
                   </div>
                   <div id="calEmpList" class="cal-emp-list" role="listbox"></div>
                 </div>
@@ -425,7 +462,7 @@
             </div>
 
             <div class="cal-filter-controls">
-              <select id="calStatusFilter" onchange="onCalStatusFilterChange(this.value)" class="cal-select" aria-label="Aufgabenstatus filtern">
+              <select id="calStatusFilter" data-onchange="onCalStatusFilterChange(this.value)" class="cal-select" aria-label="Aufgabenstatus filtern">
                 <option value="alle">Alle Aufgaben</option>
                 <option value="offen">Nur offen</option>
                 <option value="vorgesetzter">Vom Vorgesetzten</option>
@@ -438,7 +475,7 @@
                   <circle cx="11" cy="11" r="8"></circle>
                   <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                 </svg>
-                <input id="calSearchInput" type="search" autocomplete="off" placeholder="Im Kalender suchen…" oninput="onCalSearchInput(this.value)" class="picker-search-input" />
+                <input id="calSearchInput" type="search" autocomplete="off" placeholder="Im Kalender suchen…" data-oninput="onCalSearchInput(this.value)" class="picker-search-input" />
               </div>
             </div>
           </div>
@@ -464,24 +501,24 @@
   </div>
 
   <!-- Kalender: Aufgaben-Detail-Modal -->
-  <div id="calDetailModal" class="cal-modal-backdrop hidden" onclick="closeCalDetailModal()">
-    <div class="cal-modal" onclick="event.stopPropagation()">
+  <div id="calDetailModal" class="cal-modal-backdrop hidden" data-onclick="closeCalDetailModal()">
+    <div class="cal-modal" data-onclick="event.stopPropagation()">
       <div class="cal-modal-head">
         <span class="cal-modal-title">Aufgabendetails</span>
-        <button type="button" onclick="closeCalDetailModal()" class="cal-modal-close" aria-label="Schließen">×</button>
+        <button type="button" data-onclick="closeCalDetailModal()" class="cal-modal-close" aria-label="Schließen">×</button>
       </div>
       <div id="calDetailBody" class="cal-modal-body"></div>
     </div>
   </div>
 
   <!-- Kalender: Neue-Aufgabe-Modal -->
-  <div id="calCreateModal" class="cal-modal-backdrop hidden" onclick="closeCalCreateModal()">
-    <div class="cal-modal" onclick="event.stopPropagation()">
+  <div id="calCreateModal" class="cal-modal-backdrop hidden" data-onclick="closeCalCreateModal()">
+    <div class="cal-modal" data-onclick="event.stopPropagation()">
       <div class="cal-modal-head">
         <span class="cal-modal-title">Aufgabe im Kalender anlegen</span>
-        <button type="button" onclick="closeCalCreateModal()" class="cal-modal-close" aria-label="Schließen">×</button>
+        <button type="button" data-onclick="closeCalCreateModal()" class="cal-modal-close" aria-label="Schließen">×</button>
       </div>
-      <form id="calCreateForm" onsubmit="handleCalCreateSubmit(event)" class="cal-modal-body space-y-3.5">
+      <form id="calCreateForm" data-onsubmit="handleCalCreateSubmit(event)" class="cal-modal-body space-y-3.5">
         <div>
           <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
           <input id="calCreateTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
@@ -511,23 +548,44 @@
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input id="calCreateSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" oninput="onCalCreateSearchInput(this.value)" class="picker-search-input" />
+            <input id="calCreateSearch" type="text" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onCalCreateSearchInput(this.value)" class="picker-search-input" />
           </div>
           <div id="calCreateAssigneeList" class="cal-create-assignee-list"></div>
         </div>
         <div class="cal-modal-actions">
-          <button type="button" onclick="closeCalCreateModal()" class="cal-ghost-btn">Abbrechen</button>
+          <button type="button" data-onclick="closeCalCreateModal()" class="cal-ghost-btn">Abbrechen</button>
           <button id="calCreateSubmitBtn" type="submit" class="cal-primary-btn">Aufgabe speichern</button>
         </div>
       </form>
     </div>
   </div>
 
+  <dialog id="passwordDialog" class="rounded-2xl border border-sandBorder p-6 w-[min(92vw,24rem)]">
+    <form id="passwordForm" data-onsubmit="handlePasswordChange(event)" class="space-y-3">
+      <h2 class="font-serif text-xl font-medium">Passwort ändern</h2>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1" for="pwOld">Aktuelles Passwort</label>
+            <input id="pwOld" type="password" required autocomplete="current-password" maxlength="128"  class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1" for="pwNew">Neues Passwort (mind. 8 Zeichen)</label>
+            <input id="pwNew" type="password" required autocomplete="new-password" maxlength="128" minlength="8" class="w-full px-4 py-3 rounded-xl bg-white border border-sandBorder text-sm" />
+          </div>
+      <p id="pwError" role="alert" class="text-sm text-red-700"></p>
+      <div class="cal-modal-actions">
+        <button type="button" data-onclick="closePasswordDialog()" class="cal-ghost-btn">Abbrechen</button>
+        <button type="submit" class="cal-primary-btn">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Toast-Meldung -->
   <div id="portalToast" role="status" aria-live="polite"></div>
 
+  <script src="events.js"></script>
   <script src="pickers.js"></script>
   <script src="calendar.js"></script>
+  <script src="konto.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

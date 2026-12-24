@@ -4,7 +4,8 @@
   "description": "Backend API für das Becker Solingen Mitarbeiter- und Aufgabenportal",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:css": "tailwindcss -i styles/tailwind.css -o public/tailwind.css --minify"
   },
   "dependencies": {
     "bcrypt": "^5.1.1",
@@ -13,5 +14,11 @@
     "express": "^4.19.2",
     "jsonwebtoken": "^9.0.2",
     "pg": "^8.12.0"
+  },
+  "devDependencies": {
+    "tailwindcss": "^3.4.17"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

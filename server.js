@@ -25,6 +25,19 @@ const ALLOWED_EMAIL_DOMAINS = new Set(
     .map(d => d.trim().toLowerCase())
     .filter(Boolean)
 );
+// E-Mail-Einstellungen
+const MAIL_FROM = process.env.MAIL_FROM || 'Becker Solingen Portal <onboarding@resend.dev>';
+const APP_URL = (process.env.APP_URL || 'https://datenbank-vuzp.onrender.com').replace(/\/+$/, '');
+// Links zum Bestätigen/Zurücksetzen erfordern einen Versand an beliebige Empfänger (eigene Domain)
+const MAIL_LINKS_ENABLED = Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM);
+const REQUIRE_EMAIL_VERIFICATION = process.env.REQUIRE_EMAIL_VERIFICATION === 'true';
+if (REQUIRE_EMAIL_VERIFICATION && !MAIL_LINKS_ENABLED) {
+  console.error('KRITISCHER FEHLER: REQUIRE_EMAIL_VERIFICATION braucht RESEND_API_KEY und MAIL_FROM.');
+  process.exit(1);
+}
+const BLOCKED_PASSWORDS = new Set(['Becker2026!']); // stand früher öffentlich im Code
+const HISTORY_DAYS = 30;
+
 const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const defaultAllowedOrigins = ['https://datenbank-vuzp.onrender.com'];
@@ -54,7 +67,7 @@ app.use((req, res, next) => {
     'Content-Security-Policy',
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com",
+      "script-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data:",
@@ -90,14 +103,17 @@ app.use(express.static(path.join(__dirname, 'public')));
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL && !process.env.DATABASE_URL.includes('localhost')
-    ? { rejectUnauthorized: false }
+    ? {
+        rejectUnauthorized: process.env.DB_SSL_VERIFY === 'true',
+        ...(process.env.DB_CA_CERT ? { ca: process.env.DB_CA_CERT } : {})
+      }
     : false
 });
 
 let dummyPasswordHash = null;
 
 // Einfacher In-Memory-Rate-Limiter (ohne Zusatzpaket; für Single-Instance-Betrieb)
-function createRateLimiter({ windowMs, max, keyFn, message }) {
+function createRateLimiter({ windowMs, max, keyFn, message, skipSuccessful = false }) {
   const hits = new Map();
   const cleanup = setInterval(() => {
     const now = Date.now();
@@ -129,13 +145,19 @@ function createRateLimiter({ windowMs, max, keyFn, message }) {
         error: message || 'Zu viele Anfragen. Bitte später erneut versuchen.'
       });
     }
+    if (skipSuccessful) {
+      res.on('finish', () => {
+        if (res.statusCode < 400 && entry.count > 0) entry.count -= 1;
+      });
+    }
     next();
   };
 }
 
 const loginIpLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  max: 30,
+  max: 100, // ein Firmennetz teilt sich oft eine IP
+  skipSuccessful: true,
   keyFn: (req) => `ip:${req.ip || 'unknown'}`,
   message: 'Zu viele Anmeldeversuche. Bitte in 15 Minuten erneut versuchen.'
 });
@@ -143,6 +165,7 @@ const loginIpLimiter = createRateLimiter({
 const loginAccountLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  skipSuccessful: true,
   keyFn: (req) => {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     return `acc:${req.ip || 'unknown'}:${email}`;
@@ -155,6 +178,19 @@ const registerIpLimiter = createRateLimiter({
   max: 10,
   keyFn: (req) => `reg:${req.ip || 'unknown'}`,
   message: 'Zu viele Registrierungsversuche. Bitte später erneut versuchen.'
+});
+
+const passwordLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  skipSuccessful: true,
+  keyFn: (req) => `pw:${req.user?.id || req.ip || 'unknown'}`
+});
+
+const mailLinkLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  keyFn: (req) => `mail:${req.ip || 'unknown'}`
 });
 
 const chatSendLimiter = createRateLimiter({
@@ -372,7 +408,7 @@ async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, besc
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: 'Becker Solingen Portal <onboarding@resend.dev>',
+        from: MAIL_FROM,
         to: [to],
         subject: `Neue Aufgabe: ${String(titel || '').replace(/[\r\n]+/g, ' ').slice(0, 120)}`,
         html: `
@@ -387,7 +423,7 @@ async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, besc
               ${safeBeschreibung ? `<div style="margin: 8px 0 0;"><strong>Details:</strong><br/>${safeBeschreibung}</div>` : ''}
             </div>
             <p>
-              <a href="https://datenbank-vuzp.onrender.com" style="display:inline-block;padding:10px 18px;background:#0071e3;color:#ffffff;text-decoration:none;border-radius:999px;font-weight:600;">
+              <a href="${escapeHtml(APP_URL)}" style="display:inline-block;padding:10px 18px;background:#0071e3;color:#ffffff;text-decoration:none;border-radius:999px;font-weight:600;">
                 Zum Aufgabenportal
               </a>
             </p>
@@ -402,6 +438,72 @@ async function sendTaskEmail({ to, empfaengerName, auftraggeberName, titel, besc
   } catch (err) {
     console.error('E-Mail-Fehler:', err.message);
   }
+}
+
+// Einmal-Links: nur der SHA-256-Hash des Tokens wird gespeichert
+const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
+
+async function createAuthToken(userId, typ, minutes) {
+  const token = crypto.randomBytes(32).toString('hex');
+  await pool.query('DELETE FROM auth_tokens WHERE mitarbeiter_id = $1 AND typ = $2', [userId, typ]);
+  await pool.query(
+    `INSERT INTO auth_tokens (token_hash, mitarbeiter_id, typ, gueltig_bis)
+     VALUES ($1, $2, $3, NOW() + ($4 * INTERVAL '1 minute'))`,
+    [sha256(token), userId, typ, minutes]
+  );
+  return token;
+}
+
+async function sendLinkEmail(userId, to, typ) {
+  const isReset = typ === 'reset';
+  const token = await createAuthToken(userId, typ, isReset ? 60 : 24 * 60);
+  // Token im Fragment (#), damit er nicht in Server-Logs landet
+  const link = `${APP_URL}/#${typ}=${token}`;
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    signal: AbortSignal.timeout(8000),
+    headers: {
+      'Authorization': `Bearer ${process.env.RESEND_API_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      from: MAIL_FROM,
+      to: [to],
+      subject: isReset ? 'Passwort zurücksetzen' : 'E-Mail-Adresse bestätigen',
+      html: `<p>${isReset
+        ? 'Über diesen Link vergeben Sie ein neues Passwort (1 Stunde gültig):'
+        : 'Bitte bestätigen Sie Ihre E-Mail-Adresse (24 Stunden gültig):'}</p>
+        <p><a href="${escapeHtml(link)}">${escapeHtml(link)}</a></p>
+        <p>Falls Sie das nicht angefordert haben, ignorieren Sie diese E-Mail.</p>`
+    })
+  });
+  if (!res.ok) console.error('E-Mail konnte nicht gesendet werden:', await res.text());
+}
+
+const sendLinkEmailAsync = (...args) =>
+  sendLinkEmail(...args).catch(err => console.error('E-Mail-Fehler:', err.message));
+
+function signToken(user) {
+  return jwt.sign(
+    { id: user.id, tv: user.token_version || 0 },
+    JWT_SECRET,
+    { algorithm: 'HS256', expiresIn: '12h' }
+  );
+}
+
+function validNewPassword(passwort) {
+  if (passwort.length < 8 || passwort.length > 128) return 'Das Passwort muss 8 bis 128 Zeichen lang sein';
+  if (BLOCKED_PASSWORDS.has(passwort)) return 'Dieses Passwort ist gesperrt. Bitte ein anderes wählen.';
+  return null;
+}
+
+// Protokoll: bleibt auch nach dem Löschen einer Aufgabe erhalten
+function logVerlauf(db, aufgabeId, userId, aktion, alt = null, neu = null) {
+  return db.query(
+    `INSERT INTO aufgaben_verlauf (aufgabe_id, geaendert_von, aktion, alter_wert, neuer_wert)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [aufgabeId, userId, aktion, alt === null ? null : String(alt), neu === null ? null : String(neu)]
+  );
 }
 
 // Hilfsfunktion: E-Mails nicht-blockierend im Hintergrund versenden
@@ -657,7 +759,7 @@ async function initDatabase() {
       await pool.query(sql);
 
       const demoPasswort = process.env.DEMO_INIT_PASSWORD;
-      if (demoPasswort && demoPasswort.length >= 12) {
+      if (demoPasswort && demoPasswort.length >= 12 && !BLOCKED_PASSWORDS.has(demoPasswort)) {
         const hash = await bcrypt.hash(demoPasswort, 12);
         await pool.query('UPDATE mitarbeiter SET passwort_hash = $1', [hash]);
         console.log('Tabellen & Demo-Mitarbeiter mit DEMO_INIT_PASSWORD angelegt.');
@@ -703,24 +805,59 @@ async function initDatabase() {
         PRIMARY KEY (gruppe_id, mitarbeiter_id)
       );
     `);
-    console.log('Migration für gruppe_id, aufgaben_nachrichten & aufgaben_chat_gelesen ist aktuell.');
+    // Konten: Token-Version, E-Mail-Bestätigung (Bestandskonten gelten als bestätigt), Einmal-Links
+    await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;`);
+    await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS email_bestaetigt BOOLEAN NOT NULL DEFAULT TRUE;`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS auth_tokens (
+        token_hash TEXT PRIMARY KEY,
+        mitarbeiter_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        typ TEXT NOT NULL CHECK (typ IN ('verify', 'reset')),
+        gueltig_bis TIMESTAMPTZ NOT NULL
+      );
+    `);
+    // Protokolleinträge dürfen beim Löschen einer Aufgabe nicht mitgelöscht werden
+    await pool.query(`ALTER TABLE aufgaben_verlauf DROP CONSTRAINT IF EXISTS aufgaben_verlauf_aufgabe_id_fkey;`);
+    console.log('Datenbank-Migrationen sind aktuell.');
+
+    const users = await pool.query('SELECT email, passwort_hash FROM mitarbeiter WHERE aktiv = TRUE');
+    for (const u of users.rows) {
+      if (await bcrypt.compare('Becker2026!', u.passwort_hash)) {
+        console.warn(`WARNUNG: ${u.email} nutzt noch das alte Startpasswort (Anmeldung gesperrt). Neu setzen: node scripts/passwort-setzen.js ${u.email}`);
+      }
+    }
   } catch (err) {
     console.error('Fehler bei der Datenbank-Initialisierung / Migration:', err.message);
+    process.exit(1); // Ohne vollständiges Schema nicht starten
   }
 }
 
-// Middleware: Prüft bei jedem Aufruf, ob der Mitarbeiter eingeloggt ist
-function authMiddleware(req, res, next) {
+// Middleware: Token prüfen und Konto, Rolle und Sperrstatus frisch aus der Datenbank laden
+async function authMiddleware(req, res, next) {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Nicht angemeldet' });
   }
+  let payload;
   try {
-    const token = authHeader.split(' ')[1];
-    req.user = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
-    next();
+    payload = jwt.verify(authHeader.split(' ')[1], JWT_SECRET, { algorithms: ['HS256'] });
   } catch (err) {
     return res.status(401).json({ error: 'Sitzung abgelaufen oder ungültig' });
+  }
+  try {
+    const result = await pool.query(
+      'SELECT id, vorname, nachname, rolle, aktiv, token_version FROM mitarbeiter WHERE id = $1',
+      [payload.id]
+    );
+    const user = result.rows[0];
+    if (!user || !user.aktiv || user.token_version !== payload.tv) {
+      return res.status(401).json({ error: 'Sitzung abgelaufen oder ungültig' });
+    }
+    req.user = { id: user.id, rolle: user.rolle, name: `${user.vorname} ${user.nachname}` };
+    next();
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Serverfehler bei der Anmeldung' });
   }
 }
 
@@ -735,7 +872,7 @@ app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req, res) => 
   try {
     const result = await pool.query(
       `SELECT m.id, m.personalnummer, m.vorname, m.nachname, m.email,
-              m.passwort_hash, m.rolle, a.name AS abteilung
+              m.passwort_hash, m.rolle, m.token_version, m.email_bestaetigt, a.name AS abteilung
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON m.abteilung_id = a.id
        WHERE LOWER(m.email) = LOWER($1) AND m.aktiv = TRUE`,
@@ -752,15 +889,20 @@ app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req, res) => 
       return res.status(401).json({ error: 'E-Mail oder Passwort falsch' });
     }
 
+    if (BLOCKED_PASSWORDS.has(passwort)) {
+      return res.status(403).json({ error: 'Das alte Startpasswort ist gesperrt. Bitte das Passwort zurücksetzen oder an die Administration wenden.' });
+    }
+    if (REQUIRE_EMAIL_VERIFICATION && !user.email_bestaetigt) {
+      sendLinkEmailAsync(user.id, user.email, 'verify');
+      return res.status(403).json({ error: 'Bitte zuerst die E-Mail-Adresse bestätigen. Wir haben einen neuen Link gesendet.' });
+    }
+
     await pool.query('UPDATE mitarbeiter SET letzter_login = NOW() WHERE id = $1', [user.id]);
 
-    const token = jwt.sign(
-      { id: user.id, rolle: user.rolle, name: `${user.vorname} ${user.nachname}` },
-      JWT_SECRET,
-      { algorithm: 'HS256', expiresIn: '12h' }
-    );
-
+    const token = signToken(user);
     delete user.passwort_hash;
+    delete user.token_version;
+    delete user.email_bestaetigt;
     res.json({ token, user });
   } catch (err) {
     console.error(err);
@@ -782,8 +924,9 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
   if (vorname.length > 80 || nachname.length > 80 || email.length > 160) {
     return res.status(400).json({ error: 'Eingabe überschreitet die zulässige Länge' });
   }
-  if (passwort.length < 8 || passwort.length > 128) {
-    return res.status(400).json({ error: 'Das Passwort muss mindestens 8 Zeichen lang sein' });
+  const passwortFehler = validNewPassword(passwort);
+  if (passwortFehler) {
+    return res.status(400).json({ error: passwortFehler });
   }
   if (!EMAIL_FORMAT_RE.test(email)) {
     return res.status(400).json({ error: 'Bitte eine gültige geschäftliche E-Mail-Adresse eingeben' });
@@ -803,27 +946,30 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
     abteilungId = parsedAbt;
   }
 
+  // Bei aktivierter Bestätigung immer dieselbe Antwort (verrät nicht, ob ein Konto existiert)
+  const pending = { message: 'Fast geschafft: Bitte den Link in der E-Mail anklicken, um das Konto zu aktivieren.' };
+
   try {
     const hash = await bcrypt.hash(passwort, 12);
     const pnr = 'BS-' + crypto.randomInt(3000, 10000);
     const sicherRolle = 'mitarbeiter';
 
     const insert = await pool.query(
-      `INSERT INTO mitarbeiter (personalnummer, vorname, nachname, email, passwort_hash, rolle, abteilung_id)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO mitarbeiter (personalnummer, vorname, nachname, email, passwort_hash, rolle, abteilung_id, email_bestaetigt)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id, personalnummer, vorname, nachname, email, rolle`,
-      [pnr, vorname, nachname, email, hash, sicherRolle, abteilungId]
+      [pnr, vorname, nachname, email, hash, sicherRolle, abteilungId, !REQUIRE_EMAIL_VERIFICATION]
     );
 
     const user = insert.rows[0];
-    const token = jwt.sign(
-      { id: user.id, rolle: user.rolle, name: `${user.vorname} ${user.nachname}` },
-      JWT_SECRET,
-      { algorithm: 'HS256', expiresIn: '12h' }
-    );
-    res.status(201).json({ token, user });
+    if (REQUIRE_EMAIL_VERIFICATION) {
+      sendLinkEmailAsync(user.id, user.email, 'verify');
+      return res.status(202).json(pending);
+    }
+    res.status(201).json({ token: signToken(user), user });
   } catch (err) {
     if (err.code === '23505') {
+      if (REQUIRE_EMAIL_VERIFICATION) return res.status(202).json(pending);
       return res.status(400).json({
         error: 'Registrierung mit diesen Angaben nicht möglich. Falls bereits ein Konto besteht, melden Sie sich bitte an.'
       });
@@ -833,6 +979,93 @@ app.post('/api/register', registerIpLimiter, async (req, res) => {
     }
     console.error(err);
     res.status(500).json({ error: 'Registrierung fehlgeschlagen' });
+  }
+});
+
+// 3b. KONTO: Konfiguration, Bestätigung, Passwort ändern / vergessen / zurücksetzen
+app.get('/api/config', (req, res) => res.json({ passwortReset: MAIL_LINKS_ENABLED }));
+
+// Bestätigung verlangt Link UND Passwort, damit niemand ein fremdes Konto vorab anlegen kann
+app.post('/api/verify', mailLinkLimiter, async (req, res) => {
+  const token = typeof req.body?.token === 'string' ? req.body.token : '';
+  const passwort = typeof req.body?.passwort === 'string' ? req.body.passwort : '';
+  try {
+    const found = await pool.query(
+      `SELECT m.id, m.passwort_hash FROM auth_tokens t
+       JOIN mitarbeiter m ON m.id = t.mitarbeiter_id
+       WHERE t.token_hash = $1 AND t.typ = 'verify' AND t.gueltig_bis > NOW()`,
+      [sha256(token)]
+    );
+    const user = found.rows[0];
+    if (!user) return res.status(400).json({ error: 'Der Link ist ungültig oder abgelaufen' });
+    if (!(await bcrypt.compare(passwort, user.passwort_hash))) {
+      return res.status(400).json({ error: 'Passwort falsch. Falls Sie das Konto nicht angelegt haben, nutzen Sie "Passwort vergessen".' });
+    }
+    await pool.query('UPDATE mitarbeiter SET email_bestaetigt = TRUE WHERE id = $1', [user.id]);
+    await pool.query('DELETE FROM auth_tokens WHERE token_hash = $1', [sha256(token)]);
+    res.json({ message: 'E-Mail-Adresse bestätigt. Sie können sich jetzt anmelden.' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Bestätigung fehlgeschlagen' });
+  }
+});
+
+app.post('/api/passwort-vergessen', mailLinkLimiter, (req, res) => {
+  if (!MAIL_LINKS_ENABLED) return res.status(404).json({ error: 'Nicht verfügbar' });
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+  res.json({ message: 'Falls ein Konto zu dieser Adresse besteht, wurde ein Link gesendet.' });
+  // Erst nach der Antwort arbeiten: keine Zeitunterschiede zwischen bekannten/unbekannten Adressen
+  pool.query('SELECT id, email FROM mitarbeiter WHERE LOWER(email) = LOWER($1) AND aktiv = TRUE', [email])
+    .then(r => r.rows[0] && sendLinkEmail(r.rows[0].id, r.rows[0].email, 'reset'))
+    .catch(err => console.error('Passwort-Reset-Fehler:', err.message));
+});
+
+app.post('/api/passwort-zuruecksetzen', mailLinkLimiter, async (req, res) => {
+  const token = typeof req.body?.token === 'string' ? req.body.token : '';
+  const passwort = typeof req.body?.passwort === 'string' ? req.body.passwort : '';
+  const fehler = validNewPassword(passwort);
+  if (fehler) return res.status(400).json({ error: fehler });
+  try {
+    const hash = await bcrypt.hash(passwort, 12);
+    const used = await pool.query(
+      `DELETE FROM auth_tokens WHERE token_hash = $1 AND typ = 'reset' AND gueltig_bis > NOW()
+       RETURNING mitarbeiter_id`,
+      [sha256(token)]
+    );
+    if (used.rowCount === 0) return res.status(400).json({ error: 'Der Link ist ungültig oder abgelaufen' });
+    await pool.query(
+      `UPDATE mitarbeiter SET passwort_hash = $1, email_bestaetigt = TRUE, token_version = token_version + 1
+       WHERE id = $2`,
+      [hash, used.rows[0].mitarbeiter_id]
+    );
+    res.json({ message: 'Passwort geändert. Sie können sich jetzt anmelden.' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Zurücksetzen fehlgeschlagen' });
+  }
+});
+
+app.post('/api/passwort', authMiddleware, passwordLimiter, async (req, res) => {
+  const alt = typeof req.body?.alt === 'string' ? req.body.alt : '';
+  const neu = typeof req.body?.neu === 'string' ? req.body.neu : '';
+  const fehler = validNewPassword(neu);
+  if (fehler) return res.status(400).json({ error: fehler });
+  try {
+    const found = await pool.query('SELECT passwort_hash FROM mitarbeiter WHERE id = $1', [req.user.id]);
+    // 400 statt 401, damit die Sitzung bei einem Tippfehler bestehen bleibt
+    if (!(await bcrypt.compare(alt, found.rows[0].passwort_hash))) {
+      return res.status(400).json({ error: 'Das aktuelle Passwort ist falsch' });
+    }
+    const updated = await pool.query(
+      `UPDATE mitarbeiter SET passwort_hash = $1, token_version = token_version + 1
+       WHERE id = $2 RETURNING id, token_version`,
+      [await bcrypt.hash(neu, 12), req.user.id]
+    );
+    await pool.query("DELETE FROM auth_tokens WHERE mitarbeiter_id = $1 AND typ = 'reset'", [req.user.id]);
+    res.json({ token: signToken(updated.rows[0]) });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Passwort konnte nicht geändert werden' });
   }
 });
 
@@ -883,6 +1116,13 @@ app.get('/api/aufgaben', authMiddleware, async (req, res) => {
           )
       `;
       params.push(req.user.id);
+    } else if (req.query.alle !== '1') {
+      query += `
+        WHERE status != 'erledigt'
+           OR erledigt_am IS NULL
+           OR erledigt_am >= NOW() - ($1 * INTERVAL '1 day')
+      `;
+      params.push(HISTORY_DAYS);
     }
     query += ' ORDER BY erteilt_am DESC, id DESC';
 
@@ -905,6 +1145,12 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
     ? req.body.faellig_am.trim()
     : null;
   const { zugewiesen_an_id, zugewiesen_an_ids } = req.body || {};
+
+  if (faellig_am) {
+    const d = new Date(`${faellig_am}T00:00:00Z`);
+    const ok = /^[1-9]\d{3}-\d{2}-\d{2}$/.test(faellig_am) && !Number.isNaN(d.getTime()) && d.toISOString().startsWith(faellig_am);
+    if (!ok) return res.status(400).json({ error: 'Ungültiges Fälligkeitsdatum' });
+  }
 
   if (!titel) {
     return res.status(400).json({ error: 'Bitte einen Aufgabentitel eingeben' });
@@ -939,6 +1185,7 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
         [titel, beschreibung, prioritaet, empId, req.user.id, faellig_am, gruppeId]
       );
       createdIds.push(insert.rows[0].id);
+      await logVerlauf(client, insert.rows[0].id, req.user.id, 'ERSTELLT', null, titel);
     }
 
     await client.query('COMMIT');
@@ -971,22 +1218,28 @@ app.post('/api/aufgaben', authMiddleware, async (req, res) => {
 app.patch('/api/aufgaben/:id/status', authMiddleware, async (req, res) => {
   const status = typeof req.body?.status === 'string' ? req.body.status : '';
   const aufgabeId = Number(req.params.id);
-  if (!Number.isInteger(aufgabeId) || aufgabeId <= 0 || !status) {
+  if (!Number.isInteger(aufgabeId) || aufgabeId <= 0 || !['offen', 'in_bearbeitung', 'erledigt'].includes(status)) {
     return res.status(400).json({ error: 'Ungültige Anfrage' });
   }
 
   try {
     const result = await pool.query(
-      `UPDATE aufgaben
-       SET status = $1
-       WHERE id = $2 AND (zugewiesen_an_id = $3 OR $4 = 'vorgesetzter')
-       RETURNING id`,
+      `WITH vorher AS (
+         SELECT id, status FROM aufgaben
+         WHERE id = $2 AND (zugewiesen_an_id = $3 OR $4 = 'vorgesetzter')
+         FOR UPDATE
+       )
+       UPDATE aufgaben a SET status = $1
+       FROM vorher WHERE a.id = vorher.id
+       RETURNING a.id, vorher.status AS alt`,
       [status, aufgabeId, req.user.id, req.user.rolle]
     );
 
     if (result.rowCount === 0) {
       return res.status(403).json({ error: 'Keine Berechtigung oder Aufgabe nicht gefunden' });
     }
+
+    await logVerlauf(pool, aufgabeId, req.user.id, 'STATUS_GEAENDERT', result.rows[0].alt, status);
 
     const updated = await pool.query('SELECT * FROM v_aufgaben_uebersicht WHERE id = $1', [aufgabeId]);
     const [enriched] = await enrichTasksWithMeta(updated.rows, req.user.id);
@@ -1061,6 +1314,7 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
         [newMainId, aufgabeId]
       );
       transferredToId = newMainId;
+      await logVerlauf(client, aufgabeId, req.user.id, 'NEU_ZUGEWIESEN', currentAssigneeId, newMainId);
       notifyIds.push(newMainId);
     }
 
@@ -1089,6 +1343,7 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
       );
       affectedIds.push(insert.rows[0].id);
       createdForIds.push(empId);
+      await logVerlauf(client, insert.rows[0].id, req.user.id, 'WEITERE_ZUWEISUNG', null, empId);
       notifyIds.push(empId);
     }
 
@@ -1138,13 +1393,15 @@ app.delete('/api/aufgaben/:id', authMiddleware, async (req, res) => {
            $2 = 'vorgesetzter'
            OR (zugewiesen_an_id = $3 AND erteilt_von_id = $3)
          )
-       RETURNING gruppe_id`,
+       RETURNING gruppe_id, titel`,
       [aufgabeId, req.user.rolle, req.user.id]
     );
 
     if (result.rowCount === 0) {
       return res.status(403).json({ error: 'Aufgaben vom Vorgesetzten können nicht gelöscht werden' });
     }
+
+    await logVerlauf(pool, aufgabeId, req.user.id, 'GELOESCHT', result.rows[0].titel, null);
 
     const deletedGroupId = result.rows[0]?.gruppe_id;
     if (deletedGroupId) {

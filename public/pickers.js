@@ -79,7 +79,7 @@ function renderAssigneeCheckboxRow({ employee, isChecked, subText = '', extraTag
     <label class="assignee-item ${isChecked ? 'is-checked' : ''}" data-emp-row="${idNum}">
       <input type="checkbox" class="assignee-check" value="${idNum}"
         ${isChecked ? 'checked' : ''}
-        onchange="${onChangeCode}" />
+        data-onchange="${onChangeCode}" />
       <span class="emp-avatar ${isChecked ? 'is-selected' : ''}">${escapeHtml(getInitials(employee.vorname, employee.nachname))}</span>
       <span class="emp-row-text">
         <span class="emp-row-name">${escapeHtml(employee.vorname)} ${escapeHtml(employee.nachname)}</span>
