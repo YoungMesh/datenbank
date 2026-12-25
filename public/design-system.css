@@ -883,12 +883,13 @@ html, body {
 #createTaskDrawerBackdrop {
   position: fixed;
   inset: 0;
-  z-index: 90;
-  background: rgba(29, 29, 31, 0.38);
+  z-index: 95;
+  background: rgba(29, 29, 31, 0.4);
   backdrop-filter: blur(4px);
   display: flex;
-  justify-content: flex-end;
-  padding: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
 }
 
 #createTaskDrawerBackdrop.hidden {
@@ -896,24 +897,97 @@ html, body {
 }
 
 #createTaskDrawerBackdrop #createTaskCard {
-  width: min(100vw, 480px);
-  height: 100vh;
-  max-height: 100vh;
-  border-radius: 0 !important;
-  border: none !important;
-  border-left: 1px solid var(--ds-border) !important;
+  width: min(100%, 560px);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px !important;
+  border: 1px solid var(--ds-border) !important;
   box-shadow: var(--ds-shadow-lg) !important;
-  overflow-y: auto;
-  position: relative !important;
-  top: 0 !important;
-  padding: 24px !important;
+  overflow: hidden;
+  padding: 0 !important;
   background: var(--ds-surface) !important;
-  animation: drawer-slide-in 240ms var(--ds-ease) both;
+  animation: modal-zoom-in 200ms var(--ds-ease) both;
 }
 
-@keyframes drawer-slide-in {
-  from { transform: translateX(28px); opacity: 0.5; }
-  to { transform: translateX(0); opacity: 1; }
+@keyframes modal-zoom-in {
+  from { transform: scale(0.96) translateY(8px); opacity: 0; }
+  to { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+.create-task-assignee-box {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--ds-surface-subtle);
+  border: 1px solid var(--ds-border);
+}
+
+.create-task-modal .create-picker-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #d2d2d7;
+  background: #fff;
+  color: var(--ds-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.create-task-modal .create-picker-trigger:hover {
+  border-color: var(--ds-accent);
+  color: var(--ds-ink);
+}
+
+.create-task-modal .create-assignee-panel {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid #e5e5ea;
+  background: #fff;
+}
+
+.create-task-modal .create-quick-bar,
+.create-task-modal .create-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ds-ink-muted);
+}
+
+.create-task-modal .create-quick-bar {
+  margin-bottom: 6px;
+}
+
+.create-task-modal .create-picker-footer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--ds-border);
+}
+
+.create-task-modal .rich-input {
+  min-height: 82px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.create-task-modal .rich-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ds-ink-secondary);
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+
+.create-task-modal .rich-btn:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ds-ink);
 }
 
 .drawer-head-row {

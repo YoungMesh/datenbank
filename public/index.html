@@ -338,117 +338,6 @@
 
         <div id="tasksLayout" class="grid lg:grid-cols-3 gap-8 items-start">
 
-          <div id="createTaskDrawerBackdrop" class="hidden" data-onclick="handleCreateTaskDrawerBackdrop(event)">
-          <div id="createTaskCard" class="bg-sand/70 border border-sandBorder rounded-2xl p-6">
-            <div class="drawer-head-row">
-              <div>
-                <h2 class="font-serif text-xl font-medium">Neue Aufgabe</h2>
-                <p id="taskFormHint" class="text-xs text-muted mt-0.5">Eigene Aufgabe festlegen</p>
-              </div>
-              <button type="button" class="cal-modal-close" data-onclick="closeCreateTaskDrawer()" aria-label="Schließen">×</button>
-            </div>
-
-            <form data-onsubmit="handleCreateTask(event)" class="space-y-4">
-              <div>
-                <label class="block text-xs font-semibold text-muted mb-1">Aufgabentitel *</label>
-                <input id="taskTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm focus:outline-none focus:border-bronze" />
-              </div>
-
-              <div>
-                <label class="block text-xs font-semibold text-muted mb-1">Beschreibung</label>
-                <div class="rich-editor rounded-xl border border-sandBorder bg-white overflow-hidden">
-                  <div class="rich-toolbar flex flex-wrap items-center gap-1 px-2 py-1.5 bg-[#f5f5f7] border-b border-sandBorder">
-                    <button type="button" data-onclick="formatDesc('bold')" title="Fett (Strg+B)" class="rich-btn"><b>B</b></button>
-                    <button type="button" data-onclick="formatDesc('italic')" title="Kursiv (Strg+I)" class="rich-btn"><i>I</i></button>
-                    <button type="button" data-onclick="formatDesc('underline')" title="Unterstrichen (Strg+U)" class="rich-btn"><u>U</u></button>
-                    <span class="w-px h-4 bg-black/10 mx-1"></span>
-                    <button type="button" data-onclick="formatDesc('insertUnorderedList')" title="Stichpunkte" class="rich-btn">• Liste</button>
-                    <button type="button" data-onclick="formatDesc('insertOrderedList')" title="Nummerierung" class="rich-btn">1. Liste</button>
-                    <span class="w-px h-4 bg-black/10 mx-1"></span>
-                    <button type="button" data-onclick="formatDesc('removeFormat')" title="Formatierung entfernen" class="rich-btn text-xs">✕</button>
-                  </div>
-                  <div id="taskDesc" contenteditable="true" data-placeholder="Details, Stückzahlen oder Hinweise..." class="rich-input px-3.5 py-2.5 text-sm outline-none"></div>
-                </div>
-              </div>
-
-              <div id="assigneeWrapper" class="hidden">
-                <div class="flex items-center justify-between gap-2 mb-1.5">
-                  <label class="text-xs font-semibold text-muted">
-                    Zuweisen an <span id="assigneeCount" class="font-normal text-[#6e6e73]">(1)</span>
-                  </label>
-                  <div class="flex items-center gap-2.5">
-                    <button type="button" id="createChipsClearBtn" data-onclick="setCreateAssigneesMode('clear')" class="assignee-action-link is-muted hidden">Leeren</button>
-                    <button type="button" data-onclick="setCreateAssigneesMode('self')" class="assignee-action-link">Nur ich</button>
-                  </div>
-                </div>
-
-                <div id="createSelectedChips"></div>
-
-                <button type="button" id="createPickerTrigger" data-onclick="toggleCreatePicker(event)" class="create-picker-trigger">
-                  <span class="inline-flex items-center gap-2">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <circle cx="11" cy="11" r="8"></circle>
-                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                    </svg>
-                    <span>Mitarbeiter suchen oder hinzufügen…</span>
-                  </span>
-                  <span class="picker-caret">▾</span>
-                </button>
-
-                <div id="createAssigneePanel" class="hidden">
-                  <div id="createDeptRow" class="create-dept-row hidden">
-                    <select id="createDeptSelect" data-onchange="onCreateDeptChange(this.value)" class="picker-dept-select" aria-label="Abteilung filtern"></select>
-                    <button type="button" id="createAddDeptBtn" data-onclick="addCreateSelectedDept()" class="add-dept-btn hidden">+ Abteilung</button>
-                  </div>
-
-                  <div class="picker-search-wrap">
-                    <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <circle cx="11" cy="11" r="8"></circle>
-                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                    </svg>
-                    <input id="createAssigneeSearch" type="text" autocomplete="off" placeholder="Name, E-Mail oder Abteilung…" data-oninput="onCreateSearchInput(this.value)" class="picker-search-input" />
-                    <button type="button" id="createSearchClearBtn" data-onclick="clearCreateSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
-                  </div>
-
-                  <div class="create-quick-bar">
-                    <span class="picker-hint">Schnellauswahl:</span>
-                    <div class="flex items-center gap-2.5">
-                      <button type="button" data-onclick="setCreateAssigneesMode('team')" class="assignee-action-link">Nur MA</button>
-                      <button type="button" data-onclick="setCreateAssigneesMode('all')" class="assignee-action-link">Alle</button>
-                    </div>
-                  </div>
-
-                  <div id="createAssigneeList"></div>
-
-                  <div class="create-picker-footer">
-                    <span id="createPickerFooterCount">1 ausgewählt</span>
-                    <button type="button" data-onclick="closeCreatePicker()" class="picker-done-btn">Fertig</button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="grid grid-cols-2 gap-3">
-                <div>
-                  <label class="block text-xs font-semibold text-muted mb-1">Priorität</label>
-                  <select id="taskPriority" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
-                    <option value="mittel">Mittel</option>
-                    <option value="hoch">Hoch</option>
-                    <option value="niedrig">Niedrig</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-xs font-semibold text-muted mb-1">Fällig bis</label>
-                  <input id="taskDue" type="date" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
-                </div>
-              </div>
-
-              <button id="createTaskBtn" type="submit" class="w-full py-3 rounded-xl bg-bronze hover:bg-bronzeDark text-cream font-semibold text-sm transition shadow-sm">
-                Aufgabe speichern
-              </button>
-            </form>
-          </div>
-          </div>
-
           <div class="space-y-4">
             <div class="tasks-top-bar">
               <div class="tasks-top-stats">
@@ -861,6 +750,118 @@
           </div>
         </footer>
       </div>
+    </div>
+  </div>
+
+  <div id="createTaskDrawerBackdrop" class="cal-modal-backdrop hidden" data-onclick="handleCreateTaskDrawerBackdrop(event)">
+    <div id="createTaskCard" class="cal-modal create-task-modal">
+      <div class="cal-modal-head">
+        <div>
+          <span class="cal-modal-title">Neue Aufgabe anlegen</span>
+          <p id="taskFormHint" class="text-xs text-muted mt-0.5">Eigene Aufgabe festlegen</p>
+        </div>
+        <button type="button" class="cal-modal-close" data-onclick="closeCreateTaskDrawer()" aria-label="Schließen">×</button>
+      </div>
+
+      <form data-onsubmit="handleCreateTask(event)" class="cal-modal-body space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1" for="taskTitle">Aufgabentitel *</label>
+          <input id="taskTitle" type="text" required maxlength="200" placeholder="z. B. Charge #420 prüfen" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1">Beschreibung</label>
+          <div class="rich-editor rounded-xl border border-sandBorder bg-white overflow-hidden">
+            <div class="rich-toolbar flex flex-wrap items-center gap-1 px-2 py-1.5 bg-[#f5f5f7] border-b border-sandBorder">
+              <button type="button" data-onclick="formatDesc('bold')" title="Fett (Strg+B)" class="rich-btn"><b>B</b></button>
+              <button type="button" data-onclick="formatDesc('italic')" title="Kursiv (Strg+I)" class="rich-btn"><i>I</i></button>
+              <button type="button" data-onclick="formatDesc('underline')" title="Unterstrichen (Strg+U)" class="rich-btn"><u>U</u></button>
+              <span class="w-px h-4 bg-black/10 mx-1"></span>
+              <button type="button" data-onclick="formatDesc('insertUnorderedList')" title="Stichpunkte" class="rich-btn">• Liste</button>
+              <button type="button" data-onclick="formatDesc('insertOrderedList')" title="Nummerierung" class="rich-btn">1. Liste</button>
+              <span class="w-px h-4 bg-black/10 mx-1"></span>
+              <button type="button" data-onclick="formatDesc('removeFormat')" title="Formatierung entfernen" class="rich-btn text-xs">✕</button>
+            </div>
+            <div id="taskDesc" contenteditable="true" data-placeholder="Details, Stückzahlen oder Hinweise..." class="rich-input px-3.5 py-2.5 text-sm outline-none"></div>
+          </div>
+        </div>
+
+        <div id="assigneeWrapper" class="hidden create-task-assignee-box">
+          <div class="cal-assignee-head">
+            <label class="text-xs font-semibold text-muted">
+              Zuweisen an <span id="assigneeCount" class="font-normal text-[#6e6e73]">(1)</span>
+            </label>
+            <div class="cal-assignee-actions">
+              <button type="button" id="createChipsClearBtn" data-onclick="setCreateAssigneesMode('clear')" class="assignee-action-link is-muted hidden">Leeren</button>
+              <button type="button" data-onclick="setCreateAssigneesMode('self')" class="assignee-action-link">Nur ich</button>
+            </div>
+          </div>
+
+          <div id="createSelectedChips" class="cal-selected-chips"></div>
+
+          <button type="button" id="createPickerTrigger" data-onclick="toggleCreatePicker(event)" class="create-picker-trigger">
+            <span class="inline-flex items-center gap-2">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <span>Mitarbeiter suchen oder hinzufügen…</span>
+            </span>
+            <span class="picker-caret">▾</span>
+          </button>
+
+          <div id="createAssigneePanel" class="hidden create-assignee-panel">
+            <div id="createDeptRow" class="cal-assignee-toolbar hidden">
+              <select id="createDeptSelect" data-onchange="onCreateDeptChange(this.value)" class="picker-dept-select" aria-label="Abteilung filtern"></select>
+              <button type="button" id="createAddDeptBtn" data-onclick="addCreateSelectedDept()" class="cal-ghost-btn hidden">+ Abteilung</button>
+            </div>
+
+            <div class="picker-search-wrap" style="margin-bottom:8px;">
+              <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input id="createAssigneeSearch" type="text" autocomplete="off" placeholder="Name, E-Mail oder Abteilung…" data-oninput="onCreateSearchInput(this.value)" class="picker-search-input" />
+              <button type="button" id="createSearchClearBtn" data-onclick="clearCreateSearch()" class="picker-search-clear hidden" title="Suche leeren">×</button>
+            </div>
+
+            <div class="create-quick-bar">
+              <span class="picker-hint">Schnellauswahl:</span>
+              <div class="flex items-center gap-2.5">
+                <button type="button" data-onclick="setCreateAssigneesMode('team')" class="assignee-action-link">Nur MA</button>
+                <button type="button" data-onclick="setCreateAssigneesMode('all')" class="assignee-action-link">Alle</button>
+              </div>
+            </div>
+
+            <div id="createAssigneeList" class="cal-create-assignee-list"></div>
+
+            <div class="create-picker-footer">
+              <span id="createPickerFooterCount">1 ausgewählt</span>
+              <button type="button" data-onclick="closeCreatePicker()" class="cal-primary-btn" style="padding:5px 12px;font-size:12px;">Fertig</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1" for="taskPriority">Priorität</label>
+            <select id="taskPriority" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
+              <option value="mittel">Mittel</option>
+              <option value="hoch">Hoch</option>
+              <option value="niedrig">Niedrig</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-muted mb-1" for="taskDue">Fällig bis</label>
+            <input id="taskDue" type="date" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm" />
+          </div>
+        </div>
+
+        <div class="cal-modal-actions">
+          <button type="button" class="cal-ghost-btn" data-onclick="closeCreateTaskDrawer()">Abbrechen</button>
+          <button id="createTaskBtn" type="submit" class="cal-primary-btn">Aufgabe speichern</button>
+        </div>
+      </form>
     </div>
   </div>
 
