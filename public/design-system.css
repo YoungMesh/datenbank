@@ -1205,3 +1205,263 @@ html, body {
     gap: 2px 0;
   }
 }
+
+.cal-modal .picker-search-wrap,
+.cal-modal-backdrop .picker-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.cal-modal .picker-search-icon,
+.cal-modal-backdrop .picker-search-icon {
+  position: absolute;
+  left: 10px;
+  width: 14px;
+  height: 14px;
+  color: var(--ds-ink-subtle);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.cal-modal input.picker-search-input,
+.cal-modal-backdrop input.picker-search-input {
+  width: 100%;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 30px 0 32px;
+  border-radius: 10px;
+  border: 1px solid #d2d2d7;
+  background: #fff;
+  color: var(--ds-ink);
+  font-size: 13px;
+  outline: none;
+}
+
+.cal-modal input.picker-search-input:focus,
+.cal-modal-backdrop input.picker-search-input:focus {
+  border-color: var(--ds-accent);
+  box-shadow: 0 0 0 3px var(--ds-accent-soft);
+}
+
+.cal-modal .picker-search-clear,
+.cal-modal-backdrop .picker-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(0, 0, 0, 0.08);
+  color: var(--ds-ink-secondary);
+  font-size: 13px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.cal-modal .picker-search-clear:hover,
+.cal-modal-backdrop .picker-search-clear:hover {
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.cal-modal select.picker-dept-select,
+.cal-modal-backdrop select.picker-dept-select {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid #d2d2d7;
+  background: #fff;
+  color: var(--ds-ink);
+  font-size: 12.5px;
+  max-width: 185px;
+  flex-shrink: 0;
+}
+
+.cal-modal .cal-assignee-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.cal-modal .cal-assignee-toolbar .picker-search-wrap {
+  flex: 1 1 180px;
+}
+
+.cal-modal .cal-assignee-actions .assignee-action-link {
+  border: none;
+  background: transparent;
+  color: var(--ds-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 4px;
+}
+
+.cal-modal .cal-assignee-actions .assignee-action-link:hover {
+  text-decoration: underline;
+}
+
+.cal-modal .assignee-item,
+.cal-modal-backdrop .assignee-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background var(--ds-dur-fast) ease;
+  margin: 0;
+}
+
+.cal-modal .assignee-item:hover,
+.cal-modal-backdrop .assignee-item:hover {
+  background: var(--ds-surface-muted);
+}
+
+.cal-modal .assignee-item.is-checked,
+.cal-modal-backdrop .assignee-item.is-checked {
+  background: var(--ds-accent-soft);
+}
+
+.cal-modal input[type="checkbox"].assignee-check,
+.cal-modal-backdrop input[type="checkbox"].assignee-check {
+  appearance: auto;
+  -webkit-appearance: checkbox;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  accent-color: var(--ds-accent);
+  flex-shrink: 0;
+}
+
+.cal-modal .emp-avatar,
+.cal-modal-backdrop .emp-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: #e9e9ed;
+  color: var(--ds-ink-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cal-modal .emp-avatar.is-selected,
+.cal-modal-backdrop .emp-avatar.is-selected {
+  background: var(--ds-accent);
+  color: #fff;
+}
+
+.cal-modal .emp-row-text,
+.cal-modal-backdrop .emp-row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.25;
+}
+
+.cal-modal .emp-row-name,
+.cal-modal-backdrop .emp-row-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ds-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-modal .emp-row-sub,
+.cal-modal-backdrop .emp-row-sub {
+  font-size: 11px;
+  color: var(--ds-ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cal-modal .assignee-meta,
+.cal-modal-backdrop .assignee-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.cal-modal .assignee-role,
+.cal-modal-backdrop .assignee-role {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ds-ink-muted);
+}
+
+.cal-modal .cal-create-assignee-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 210px;
+  overflow-y: auto;
+  border: 1px solid #e5e5ea;
+  border-radius: 12px;
+  background: #fff;
+  padding: 5px;
+}
+
+.cal-modal .picker-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ds-ink-muted);
+}
+
+.cal-modal .cal-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ds-border);
+}
+
+.cal-modal .cal-ghost-btn {
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid #d2d2d7;
+  background: #f5f5f7;
+  color: var(--ds-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cal-modal .cal-ghost-btn:hover {
+  background: #e9e9ed;
+}
+
+.cal-modal .cal-primary-btn {
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--ds-accent);
+  background: var(--ds-accent);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cal-modal .cal-primary-btn:hover {
+  background: var(--ds-accent-hover);
+}
+
