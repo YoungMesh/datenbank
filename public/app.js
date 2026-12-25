@@ -41,6 +41,18 @@ let chatLoadingTaskId = null;
 let chatSendingTaskId = null;
 let chatPollTimer = null;
 
+let taskViewMode = 'list';
+try {
+  if (localStorage.getItem('becker_task_view') === 'kanban') taskViewMode = 'kanban';
+} catch (_) {}
+let draggedTaskId = null;
+
+let openChecklistTaskId = null;
+let checklistItemsByTaskId = new Map();
+let checklistLoadingTaskId = null;
+let checklistErrorByTaskId = new Map();
+let checklistDraftByTaskId = new Map();
+
 let lastTasksSnapshot = '';
 let isLoadingTasks = false;
 let knownTaskIds = new Set();
@@ -686,6 +698,166 @@ function renderTaskChatDrawerHtml(task) {
       </form>
     </div>
   `;
+}
+
+function updateChecklistTaskCounts(taskId, items) {
+  const tid = Number(taskId);
+  const task = tasks.find(t => Number(t.id) === tid);
+  if (task) {
+    task.teilschritte_gesamt = items.length;
+    task.teilschritte_erledigt = items.filter(i => i.erledigt).length;
+  }
+}
+
+function renderTaskChecklistDrawerHtml(task) {
+  const taskIdNum = Number(task.id);
+  const items = checklistItemsByTaskId.get(taskIdNum) || [];
+  const isLoading = checklistLoadingTaskId === taskIdNum;
+  const err = checklistErrorByTaskId.get(taskIdNum) || '';
+  const draft = checklistDraftByTaskId.get(taskIdNum) || '';
+  const doneCount = items.filter(i => i.erledigt).length;
+
+  const listHtml = isLoading && items.length === 0
+    ? '<div class="task-checklist-empty">Teilschritte werden geladen…</div>'
+    : items.length === 0
+      ? '<div class="task-checklist-empty">Noch keine Teilschritte angelegt.</div>'
+      : items.map(item => `
+          <div class="task-checklist-item ${item.erledigt ? 'is-done' : ''}">
+            <label class="task-checklist-label">
+              <input type="checkbox" class="assignee-check" ${item.erledigt ? 'checked' : ''} data-onchange="toggleChecklistStep(${taskIdNum}, ${Number(item.id)}, this.checked)" />
+              <span class="task-checklist-text">${escapeHtml(item.text)}</span>
+            </label>
+            <button type="button" data-onclick="deleteChecklistStep(${taskIdNum}, ${Number(item.id)})" class="task-checklist-del" title="Teilschritt löschen" aria-label="Teilschritt löschen">✕</button>
+          </div>
+        `).join('');
+
+  return `
+    <div id="checklistDrawer-${taskIdNum}" class="task-checklist-drawer" data-onclick="event.stopPropagation()">
+      <div class="task-checklist-header">
+        <span class="task-checklist-title">Checkliste <span class="task-checklist-progress">${doneCount}/${items.length}</span></span>
+        <button type="button" data-onclick="closeTaskChecklist(event)" class="task-chat-close" title="Checkliste schließen" aria-label="Checkliste schließen">✕</button>
+      </div>
+      ${err ? `<div class="task-checklist-error">${escapeHtml(err)}</div>` : ''}
+      <div class="task-checklist-list">${listHtml}</div>
+      <form class="task-checklist-form" data-onsubmit="addChecklistStep(${taskIdNum}, event)">
+        <input
+          id="checklistInput-${taskIdNum}"
+          type="text"
+          maxlength="300"
+          autocomplete="off"
+          placeholder="Neuer Teilschritt…"
+          value="${escapeHtml(draft)}"
+          data-oninput="onChecklistDraftInput(${taskIdNum}, this.value)"
+          class="task-checklist-input"
+        />
+        <button type="submit" class="task-checklist-add">+</button>
+      </form>
+    </div>
+  `;
+}
+
+async function toggleTaskChecklist(taskId, event) {
+  if (event) event.stopPropagation();
+  const tid = Number(taskId);
+  if (openChecklistTaskId === tid) {
+    openChecklistTaskId = null;
+    renderTasks();
+    return;
+  }
+  openChecklistTaskId = tid;
+  openPopoverTaskId = null;
+  openInfoTaskId = null;
+  checklistErrorByTaskId.delete(tid);
+  renderTasks();
+  await loadTaskChecklist(tid);
+}
+
+function closeTaskChecklist(event) {
+  if (event) event.stopPropagation();
+  openChecklistTaskId = null;
+  renderTasks();
+}
+
+function onChecklistDraftInput(taskId, value) {
+  checklistDraftByTaskId.set(Number(taskId), String(value || ''));
+}
+
+async function loadTaskChecklist(taskId) {
+  const tid = Number(taskId);
+  checklistLoadingTaskId = tid;
+  try {
+    const items = await apiFetch(`/api/aufgaben/${tid}/teilschritte`);
+    const safeItems = Array.isArray(items) ? items : [];
+    checklistItemsByTaskId.set(tid, safeItems);
+    checklistErrorByTaskId.delete(tid);
+    updateChecklistTaskCounts(tid, safeItems);
+  } catch (err) {
+    checklistErrorByTaskId.set(tid, err.message || 'Teilschritte konnten nicht geladen werden');
+  } finally {
+    if (checklistLoadingTaskId === tid) checklistLoadingTaskId = null;
+    if (openChecklistTaskId === tid) renderTasks();
+  }
+}
+
+async function addChecklistStep(taskId, event) {
+  if (event) event.preventDefault();
+  const tid = Number(taskId);
+  const input = document.getElementById(`checklistInput-${tid}`);
+  const text = (input ? input.value : (checklistDraftByTaskId.get(tid) || '')).trim();
+  if (!text) return;
+  try {
+    const created = await apiFetch(`/api/aufgaben/${tid}/teilschritte`, {
+      method: 'POST',
+      body: JSON.stringify({ text })
+    });
+    const list = [...(checklistItemsByTaskId.get(tid) || []), created];
+    checklistItemsByTaskId.set(tid, list);
+    checklistDraftByTaskId.set(tid, '');
+    checklistErrorByTaskId.delete(tid);
+    updateChecklistTaskCounts(tid, list);
+    renderTasks();
+    const nextInput = document.getElementById(`checklistInput-${tid}`);
+    if (nextInput) nextInput.focus();
+  } catch (err) {
+    checklistErrorByTaskId.set(tid, err.message || 'Teilschritt konnte nicht gespeichert werden');
+    renderTasks();
+  }
+}
+
+async function toggleChecklistStep(taskId, schrittId, checked) {
+  const tid = Number(taskId);
+  const sid = Number(schrittId);
+  try {
+    const updated = await apiFetch(`/api/aufgaben/${tid}/teilschritte/${sid}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ erledigt: Boolean(checked) })
+    });
+    const list = (checklistItemsByTaskId.get(tid) || []).map(item =>
+      Number(item.id) === sid ? updated : item
+    );
+    checklistItemsByTaskId.set(tid, list);
+    checklistErrorByTaskId.delete(tid);
+    updateChecklistTaskCounts(tid, list);
+    renderTasks();
+  } catch (err) {
+    showToast(err.message || 'Status konnte nicht gespeichert werden', true);
+    await loadTaskChecklist(tid);
+  }
+}
+
+async function deleteChecklistStep(taskId, schrittId) {
+  const tid = Number(taskId);
+  const sid = Number(schrittId);
+  try {
+    await apiFetch(`/api/aufgaben/${tid}/teilschritte/${sid}`, { method: 'DELETE' });
+    const list = (checklistItemsByTaskId.get(tid) || []).filter(item => Number(item.id) !== sid);
+    checklistItemsByTaskId.set(tid, list);
+    checklistErrorByTaskId.delete(tid);
+    updateChecklistTaskCounts(tid, list);
+    renderTasks();
+  } catch (err) {
+    showToast(err.message || 'Teilschritt konnte nicht gelöscht werden', true);
+  }
 }
 
 function switchAuthTab(tab) {
@@ -1626,19 +1798,75 @@ async function handleCreateTask(e) {
   }
 }
 
-async function toggleTaskStatus(id, currentStatus) {
+async function updateTaskStatus(id, nextStatus) {
   openPopoverTaskId = null;
   openInfoTaskId = null;
   popoverDraftIds = new Set();
+  if (!['offen', 'in_bearbeitung', 'erledigt'].includes(nextStatus)) return;
   try {
     await apiFetch(`/api/aufgaben/${id}/status`, {
       method: 'PATCH',
-      body: JSON.stringify({ status: currentStatus === 'erledigt' ? 'offen' : 'erledigt' })
+      body: JSON.stringify({ status: nextStatus })
     });
     await loadTasks({ force: true });
   } catch (err) {
     showToast(err.message, true);
   }
+}
+
+async function toggleTaskStatus(id, currentStatus) {
+  await updateTaskStatus(id, currentStatus === 'erledigt' ? 'offen' : 'erledigt');
+}
+
+function setTaskViewMode(mode) {
+  taskViewMode = mode === 'kanban' ? 'kanban' : 'list';
+  try {
+    localStorage.setItem('becker_task_view', taskViewMode);
+  } catch (_) {}
+  renderTasks();
+}
+
+function bindKanbanDragAndDrop(container) {
+  if (!container) return;
+  container.querySelectorAll('.kanban-card[draggable="true"]').forEach(card => {
+    card.addEventListener('dragstart', e => {
+      draggedTaskId = Number(card.dataset.taskId);
+      card.classList.add('is-dragging');
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', String(draggedTaskId));
+      }
+    });
+    card.addEventListener('dragend', () => {
+      draggedTaskId = null;
+      card.classList.remove('is-dragging');
+      container.querySelectorAll('.kanban-column.is-drag-over').forEach(col => {
+        col.classList.remove('is-drag-over');
+      });
+    });
+  });
+
+  container.querySelectorAll('.kanban-column[data-status]').forEach(col => {
+    col.addEventListener('dragover', e => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      col.classList.add('is-drag-over');
+    });
+    col.addEventListener('dragleave', e => {
+      if (!col.contains(e.relatedTarget)) col.classList.remove('is-drag-over');
+    });
+    col.addEventListener('drop', async e => {
+      e.preventDefault();
+      col.classList.remove('is-drag-over');
+      const targetStatus = col.dataset.status;
+      const rawId = draggedTaskId || Number(e.dataTransfer?.getData('text/plain'));
+      draggedTaskId = null;
+      if (!Number.isInteger(rawId) || rawId <= 0) return;
+      const task = tasks.find(t => Number(t.id) === rawId);
+      if (!task || task.status === targetStatus) return;
+      await updateTaskStatus(rawId, targetStatus);
+    });
+  });
 }
 
 async function deleteTask(id) {
@@ -1930,7 +2158,23 @@ function renderTasks({ animateNew = false } = {}) {
     stopChatPolling();
   }
 
+  if (openChecklistTaskId !== null && !filtered.some(t => Number(t.id) === openChecklistTaskId)) {
+    openChecklistTaskId = null;
+  }
+
+  const listModeBtn = document.getElementById('viewModeListBtn');
+  const kanbanModeBtn = document.getElementById('viewModeKanbanBtn');
+  if (listModeBtn) {
+    listModeBtn.classList.toggle('active', taskViewMode === 'list');
+    listModeBtn.setAttribute('aria-pressed', String(taskViewMode === 'list'));
+  }
+  if (kanbanModeBtn) {
+    kanbanModeBtn.classList.toggle('active', taskViewMode === 'kanban');
+    kanbanModeBtn.setAttribute('aria-pressed', String(taskViewMode === 'kanban'));
+  }
+
   const listEl = document.getElementById('taskList');
+  listEl.classList.toggle('is-kanban', taskViewMode === 'kanban');
   if (filtered.length === 0) {
     let emptyText = 'Keine Aufgaben in dieser Ansicht vorhanden.';
     if (inProject) {
@@ -1962,18 +2206,23 @@ function renderTasks({ animateNew = false } = {}) {
     niedrig: 'bg-stone-100 text-stone-600 border-stone-200'
   };
 
-  listEl.innerHTML = filtered.map(t => {
+  const buildTaskCardHtml = (t, { isKanban = false } = {}) => {
     const taskIdNum = Number(t.id);
     const chatKey = getTaskChatKey(t);
     const isDone = t.status === 'erledigt';
     const isBossTask = t.herkunft_typ === 'vom_vorgesetzten';
     const isMyTask = Number(t.empfaenger_id) === selfId;
+    const isErsteller = Number(t.erteilt_von_id) === selfId;
     const canToggle = isBoss || isMyTask;
+    const canChecklist = isBoss || isMyTask || isErsteller;
     const canDelete = isBoss || (!isBossTask && isMyTask);
     const isPopoverOpen = openPopoverTaskId === taskIdNum;
     const isInfoOpen = openInfoTaskId === taskIdNum;
     const isChatOpen = openChatTaskId === taskIdNum;
+    const isChecklistOpen = openChecklistTaskId === taskIdNum;
     const isNewCard = animateNew && !knownTaskIds.has(taskIdNum);
+    const tsTotal = Math.max(0, Number(t.teilschritte_gesamt || 0));
+    const tsDone = Math.max(0, Number(t.teilschritte_erledigt || 0));
     const safeDescHtml = t.beschreibung ? sanitizeRichHtmlClient(t.beschreibung) : '';
     const prioClass = Object.hasOwn(prioColors, t.prioritaet) ? prioColors[t.prioritaet] : prioColors.mittel;
     const dueKey = parseLocalDateKey(t.faellig_am);
@@ -2098,8 +2347,28 @@ function renderTasks({ animateNew = false } = {}) {
       ${isChatOpen ? renderTaskChatDrawerHtml(t) : ''}
     ` : '';
 
+    const checklistBarHtml = (canChecklist || tsTotal > 0) ? `
+      <div class="task-checklist-bar">
+        <button
+          type="button"
+          data-onclick="toggleTaskChecklist(${taskIdNum}, event)"
+          class="task-checklist-toggle ${isChecklistOpen ? 'active' : ''} ${tsTotal > 0 && tsDone === tsTotal ? 'is-complete' : ''}"
+          aria-expanded="${isChecklistOpen}"
+          title="Checkliste / Teilschritte öffnen"
+        >
+          <span aria-hidden="true">☑</span>
+          <span>Checkliste${tsTotal > 0 ? ` ${tsDone}/${tsTotal}` : ''}</span>
+        </button>
+      </div>
+      ${isChecklistOpen ? renderTaskChecklistDrawerHtml(t) : ''}
+    ` : '';
+
+    const kanbanAttrs = isKanban
+      ? ` data-task-id="${taskIdNum}"${canToggle ? ' draggable="true"' : ''}`
+      : '';
+
     return `
-      <div class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isDone ? 'opacity-70' : ''} ${(isPopoverOpen || isInfoOpen || isChatOpen) ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
+      <div${kanbanAttrs} class="bg-white border border-sandBorder rounded-2xl p-5 shadow-sm transition ${isKanban ? 'kanban-card' : ''} ${isDone ? 'opacity-70' : ''} ${(isPopoverOpen || isInfoOpen || isChatOpen || isChecklistOpen) ? 'card-popover-open' : ''} ${isNewCard ? 'task-card-enter' : ''}">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="space-y-1.5">
             <div class="flex flex-wrap items-center gap-2">
@@ -2109,6 +2378,7 @@ function renderTasks({ animateNew = false } = {}) {
               <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border ${prioClass}">
                 Priorität: ${escapeHtml(t.prioritaet)}
               </span>
+              ${tsTotal > 0 ? `<span class="task-progress-pill ${tsDone === tsTotal ? 'is-complete' : ''}" title="Erledigte Teilschritte">${tsDone}/${tsTotal}</span>` : ''}
               ${isOverdueTask ? '<span class="dash-pill is-overdue">Überfällig</span>' : ''}
               ${projectBadgeHtml}
             </div>
@@ -2133,10 +2403,38 @@ function renderTasks({ animateNew = false } = {}) {
             <div>${isDone && t.erledigt_am ? `<span class="text-sage font-semibold">Erledigt am: ${formatDateTime(t.erledigt_am)}</span>` : `<span class="text-subtle">Fällig am:</span> <strong class="text-ink">${escapeHtml(dueText)}</strong>`}</div>
           </div>
         ` : ''}
+        ${checklistBarHtml}
         ${chatBarHtml}
       </div>
     `;
-  }).join('');
+  };
+
+  if (taskViewMode === 'kanban') {
+    const columns = [
+      { key: 'offen', label: 'Offen' },
+      { key: 'in_bearbeitung', label: 'In Bearbeitung' },
+      { key: 'erledigt', label: 'Erledigt' }
+    ];
+    listEl.innerHTML = `<div class="kanban-board">${columns.map(col => {
+      const colTasks = filtered.filter(t => (t.status || 'offen') === col.key);
+      return `
+        <section class="kanban-column" data-status="${col.key}" aria-label="${escapeHtml(col.label)}">
+          <div class="kanban-column-head">
+            <span class="kanban-column-title">${escapeHtml(col.label)}</span>
+            <span class="kanban-column-count">${colTasks.length}</span>
+          </div>
+          <div class="kanban-column-body">
+            ${colTasks.length > 0
+              ? colTasks.map(t => buildTaskCardHtml(t, { isKanban: true })).join('')
+              : '<div class="kanban-empty">Keine Aufgaben</div>'}
+          </div>
+        </section>
+      `;
+    }).join('')}</div>`;
+    bindKanbanDragAndDrop(listEl);
+  } else {
+    listEl.innerHTML = filtered.map(t => buildTaskCardHtml(t, { isKanban: false })).join('');
+  }
 
   if (openChatTaskId !== null && prevChatScroll !== null) {
     const nextChatEl = document.getElementById(`chatMessages-${openChatTaskId}`);
@@ -2225,5 +2523,13 @@ document.addEventListener('visibilitychange', () => {
   const savedUser = sessionStorage.getItem('becker_user');
   if (savedUser && getToken()) {
     await enterPortal(JSON.parse(savedUser));
+  }
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js').catch(err => {
+        console.warn('Service Worker Registrierung fehlgeschlagen:', err);
+      });
+    });
   }
 })();

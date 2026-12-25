@@ -3,10 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#f5f5f7" />
+  <meta name="theme-color" content="#1d1d1f" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Becker Portal" />
   <title>Becker Solingen – Aufgabenportal</title>
+  <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/jpeg" href="/icon.jpg?v=1">
-  <link rel="apple-touch-icon" href="/icon.jpg?v=1">
+  <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="custom.css" />
   <link rel="stylesheet" href="calendar.css" />
 
@@ -364,6 +368,10 @@
                 <button type="button" data-onclick="setFilter('vorgesetzter')" id="f-vorgesetzter" class="filter-pill">Vom Vorgesetzten</button>
                 <button type="button" data-onclick="setFilter('selbst')" id="f-selbst" class="filter-pill">Selbst festgelegt</button>
                 <button type="button" data-onclick="setFilter('erledigt')" id="f-erledigt" class="filter-pill">Erledigt</button>
+              </div>
+              <div class="task-view-toggle" role="group" aria-label="Darstellung wechseln">
+                <button type="button" data-onclick="setTaskViewMode('list')" id="viewModeListBtn" class="filter-pill active" aria-pressed="true">Liste</button>
+                <button type="button" data-onclick="setTaskViewMode('kanban')" id="viewModeKanbanBtn" class="filter-pill" aria-pressed="false">Kanban</button>
               </div>
               <button type="button" data-onclick="exportTasksCsv()" class="ds-btn-ghost" title="Aufgabenliste als CSV exportieren">↓ CSV</button>
               <button type="button" data-onclick="refreshTasks()" class="ds-btn-ghost" title="Aufgaben aktualisieren">↻</button>

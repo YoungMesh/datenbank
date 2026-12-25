@@ -71,6 +71,8 @@ app.use((req, res, next) => {
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data:",
       "connect-src 'self'",
+      "manifest-src 'self'",
+      "worker-src 'self'",
       "object-src 'none'",
       "base-uri 'self'",
       "frame-ancestors 'none'"
@@ -215,6 +217,13 @@ const adminActionLimiter = createRateLimiter({
   max: 60,
   keyFn: (req) => `admin:${req.user?.id || req.ip || 'unknown'}`,
   message: 'Zu viele Verwaltungsaktionen in kurzer Zeit. Bitte später erneut versuchen.'
+});
+
+const teilschrittLimiter = createRateLimiter({
+  windowMs: 60 * 1000,
+  max: 60,
+  keyFn: (req) => `teilschritt:${req.user?.id || req.ip || 'unknown'}`,
+  message: 'Zu viele Änderungen an Teilschritten in kurzer Zeit. Bitte einen Moment warten.'
 });
 
 function escapeHtml(str) {
@@ -608,7 +617,7 @@ async function enrichTasksWithMeta(rows, viewerUserId) {
   const uid = Number(viewerUserId);
   const hasViewer = Number.isInteger(uid) && uid > 0;
 
-  const [assigneesRes, chatCountRes, unreadCountRes] = await Promise.all([
+  const [assigneesRes, chatCountRes, unreadCountRes, teilschrittRes] = await Promise.all([
     pool.query(
       `SELECT a.gruppe_id,
               a.zugewiesen_an_id AS id,
@@ -640,7 +649,16 @@ async function enrichTasksWithMeta(rows, viewerUserId) {
            GROUP BY n.gruppe_id`,
           [uniqueGroupIds, uid]
         )
-      : Promise.resolve({ rows: [] })
+      : Promise.resolve({ rows: [] }),
+    pool.query(
+      `SELECT aufgabe_id,
+              COUNT(*)::int AS gesamt,
+              COUNT(*) FILTER (WHERE erledigt = TRUE)::int AS erledigt
+       FROM aufgaben_teilschritte
+       WHERE aufgabe_id = ANY($1::int[])
+       GROUP BY aufgabe_id`,
+      [taskIds]
+    )
   ]);
 
   const assigneesByGroup = new Map();
@@ -665,6 +683,14 @@ async function enrichTasksWithMeta(rows, viewerUserId) {
     unreadByGroup.set(u.gruppe_id, Number(u.cnt) || 0);
   });
 
+  const teilschritteByTaskId = new Map();
+  teilschrittRes.rows.forEach(ts => {
+    teilschritteByTaskId.set(Number(ts.aufgabe_id), {
+      gesamt: Number(ts.gesamt) || 0,
+      erledigt: Number(ts.erledigt) || 0
+    });
+  });
+
   return rows.map(row => {
     const idNum = Number(row.id);
     const gid = groupByTaskId.get(idNum) || `legacy-${idNum}`;
@@ -681,6 +707,7 @@ async function enrichTasksWithMeta(rows, viewerUserId) {
       projekt_name: null,
       projekt_farbe: null
     };
+    const tsMeta = teilschritteByTaskId.get(idNum) || { gesamt: 0, erledigt: 0 };
 
     return {
       ...row,
@@ -689,7 +716,9 @@ async function enrichTasksWithMeta(rows, viewerUserId) {
       gruppe_id: gid,
       alle_empfaenger: alleEmpfaenger,
       chat_anzahl: chatCountByGroup.get(gid) || 0,
-      chat_ungelesen: unreadByGroup.get(gid) || 0
+      chat_ungelesen: unreadByGroup.get(gid) || 0,
+      teilschritte_gesamt: tsMeta.gesamt,
+      teilschritte_erledigt: tsMeta.erledigt
     };
   });
 }
@@ -1408,6 +1437,23 @@ async function initDatabase() {
         daten BYTEA NOT NULL,
         PRIMARY KEY (datei_id, chunk_index)
       );
+    `);
+
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS aufgaben_teilschritte (
+        id SERIAL PRIMARY KEY,
+        aufgabe_id INTEGER NOT NULL REFERENCES aufgaben(id) ON DELETE CASCADE,
+        text VARCHAR(300) NOT NULL,
+        erledigt BOOLEAN NOT NULL DEFAULT FALSE,
+        reihenfolge INTEGER NOT NULL DEFAULT 0,
+        erstellt_von INTEGER REFERENCES mitarbeiter(id) ON DELETE SET NULL,
+        erstellt_am TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        aktualisiert_am TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_aufgaben_teilschritte_aufgabe
+      ON aufgaben_teilschritte(aufgabe_id, reihenfolge, id);
     `);
 
     console.log('Datenbank-Migrationen sind aktuell.');
@@ -2538,6 +2584,191 @@ app.patch('/api/aufgaben/:id/zuweisen', authMiddleware, async (req, res) => {
     res.status(500).json({ error: 'Zuweisung konnte nicht geändert werden' });
   } finally {
     client.release();
+  }
+});
+
+async function getAuthorizedTaskForChecklist(aufgabeId, user) {
+  const res = await pool.query(
+    'SELECT id, gruppe_id, zugewiesen_an_id, erteilt_von_id FROM aufgaben WHERE id = $1',
+    [aufgabeId]
+  );
+  if (res.rowCount === 0) {
+    return { errorStatus: 404, error: 'Aufgabe nicht gefunden' };
+  }
+  const task = res.rows[0];
+  const uid = Number(user.id);
+  const istVorgesetzter = user.rolle === 'vorgesetzter';
+  const istZugewiesen = Number(task.zugewiesen_an_id) === uid;
+  const istErsteller = Number(task.erteilt_von_id) === uid;
+  if (!istVorgesetzter && !istZugewiesen && !istErsteller) {
+    return { errorStatus: 403, error: 'Keine Berechtigung für die Teilschritte dieser Aufgabe' };
+  }
+  return { task };
+}
+
+app.get('/api/aufgaben/:id/teilschritte', authMiddleware, async (req, res) => {
+  const aufgabeId = Number(req.params.id);
+  if (!Number.isInteger(aufgabeId) || aufgabeId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Aufgaben-ID' });
+  }
+  try {
+    const auth = await getAuthorizedTaskForChecklist(aufgabeId, req.user);
+    if (auth.errorStatus) {
+      return res.status(auth.errorStatus).json({ error: auth.error });
+    }
+    const result = await pool.query(
+      `SELECT id, aufgabe_id, text, erledigt, reihenfolge, erstellt_von, erstellt_am, aktualisiert_am
+       FROM aufgaben_teilschritte
+       WHERE aufgabe_id = $1
+       ORDER BY reihenfolge ASC, id ASC`,
+      [aufgabeId]
+    );
+    res.json(result.rows.map(r => ({
+      id: Number(r.id),
+      aufgabe_id: Number(r.aufgabe_id),
+      text: r.text,
+      erledigt: Boolean(r.erledigt),
+      reihenfolge: Number(r.reihenfolge) || 0,
+      erstellt_von: r.erstellt_von ? Number(r.erstellt_von) : null,
+      erstellt_am: r.erstellt_am,
+      aktualisiert_am: r.aktualisiert_am
+    })));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Teilschritte konnten nicht geladen werden' });
+  }
+});
+
+app.post('/api/aufgaben/:id/teilschritte', authMiddleware, teilschrittLimiter, async (req, res) => {
+  const aufgabeId = Number(req.params.id);
+  if (!Number.isInteger(aufgabeId) || aufgabeId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Aufgaben-ID' });
+  }
+  const cleanText = stripHtmlToText(sanitizeRichHtml(req.body?.text)).trim();
+  if (!cleanText) {
+    return res.status(400).json({ error: 'Bitte einen Text für den Teilschritt eingeben' });
+  }
+  if (cleanText.length > 300) {
+    return res.status(400).json({ error: 'Ein Teilschritt darf maximal 300 Zeichen lang sein' });
+  }
+  try {
+    const auth = await getAuthorizedTaskForChecklist(aufgabeId, req.user);
+    if (auth.errorStatus) {
+      return res.status(auth.errorStatus).json({ error: auth.error });
+    }
+    const maxRes = await pool.query(
+      'SELECT COALESCE(MAX(reihenfolge), -1)::int AS max_pos FROM aufgaben_teilschritte WHERE aufgabe_id = $1',
+      [aufgabeId]
+    );
+    const nextPos = (Number(maxRes.rows[0]?.max_pos) ?? -1) + 1;
+    const inserted = await pool.query(
+      `INSERT INTO aufgaben_teilschritte (aufgabe_id, text, reihenfolge, erstellt_von)
+       VALUES ($1, $2, $3, $4)
+       RETURNING id, aufgabe_id, text, erledigt, reihenfolge, erstellt_von, erstellt_am, aktualisiert_am`,
+      [aufgabeId, cleanText, nextPos, req.user.id]
+    );
+    const r = inserted.rows[0];
+    res.status(201).json({
+      id: Number(r.id),
+      aufgabe_id: Number(r.aufgabe_id),
+      text: r.text,
+      erledigt: Boolean(r.erledigt),
+      reihenfolge: Number(r.reihenfolge) || 0,
+      erstellt_von: r.erstellt_von ? Number(r.erstellt_von) : null,
+      erstellt_am: r.erstellt_am,
+      aktualisiert_am: r.aktualisiert_am
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Teilschritt konnte nicht gespeichert werden' });
+  }
+});
+
+app.patch('/api/aufgaben/:id/teilschritte/:schrittId', authMiddleware, teilschrittLimiter, async (req, res) => {
+  const aufgabeId = Number(req.params.id);
+  const schrittId = Number(req.params.schrittId);
+  if (!Number.isInteger(aufgabeId) || aufgabeId <= 0 || !Number.isInteger(schrittId) || schrittId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Anfrage' });
+  }
+  const hasErledigt = typeof req.body?.erledigt === 'boolean';
+  const hasText = typeof req.body?.text === 'string';
+  const hasReihenfolge = req.body?.reihenfolge !== undefined && Number.isInteger(Number(req.body.reihenfolge));
+  if (!hasErledigt && !hasText && !hasReihenfolge) {
+    return res.status(400).json({ error: 'Keine gültigen Änderungen übermittelt' });
+  }
+  const cleanText = hasText ? stripHtmlToText(sanitizeRichHtml(req.body.text)).trim() : null;
+  if (hasText && (!cleanText || cleanText.length > 300)) {
+    return res.status(400).json({ error: 'Text muss zwischen 1 und 300 Zeichen lang sein' });
+  }
+  try {
+    const auth = await getAuthorizedTaskForChecklist(aufgabeId, req.user);
+    if (auth.errorStatus) {
+      return res.status(auth.errorStatus).json({ error: auth.error });
+    }
+    const sets = ['aktualisiert_am = NOW()'];
+    const params = [];
+    if (hasErledigt) {
+      params.push(req.body.erledigt);
+      sets.push(`erledigt = $${params.length}`);
+    }
+    if (hasText) {
+      params.push(cleanText);
+      sets.push(`text = $${params.length}`);
+    }
+    if (hasReihenfolge) {
+      params.push(Math.max(0, Number(req.body.reihenfolge)));
+      sets.push(`reihenfolge = $${params.length}`);
+    }
+    params.push(schrittId, aufgabeId);
+    const updated = await pool.query(
+      `UPDATE aufgaben_teilschritte
+       SET ${sets.join(', ')}
+       WHERE id = $${params.length - 1} AND aufgabe_id = $${params.length}
+       RETURNING id, aufgabe_id, text, erledigt, reihenfolge, erstellt_von, erstellt_am, aktualisiert_am`,
+      params
+    );
+    if (updated.rowCount === 0) {
+      return res.status(404).json({ error: 'Teilschritt nicht gefunden' });
+    }
+    const r = updated.rows[0];
+    res.json({
+      id: Number(r.id),
+      aufgabe_id: Number(r.aufgabe_id),
+      text: r.text,
+      erledigt: Boolean(r.erledigt),
+      reihenfolge: Number(r.reihenfolge) || 0,
+      erstellt_von: r.erstellt_von ? Number(r.erstellt_von) : null,
+      erstellt_am: r.erstellt_am,
+      aktualisiert_am: r.aktualisiert_am
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Teilschritt konnte nicht aktualisiert werden' });
+  }
+});
+
+app.delete('/api/aufgaben/:id/teilschritte/:schrittId', authMiddleware, teilschrittLimiter, async (req, res) => {
+  const aufgabeId = Number(req.params.id);
+  const schrittId = Number(req.params.schrittId);
+  if (!Number.isInteger(aufgabeId) || aufgabeId <= 0 || !Number.isInteger(schrittId) || schrittId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Anfrage' });
+  }
+  try {
+    const auth = await getAuthorizedTaskForChecklist(aufgabeId, req.user);
+    if (auth.errorStatus) {
+      return res.status(auth.errorStatus).json({ error: auth.error });
+    }
+    const removed = await pool.query(
+      'DELETE FROM aufgaben_teilschritte WHERE id = $1 AND aufgabe_id = $2 RETURNING id',
+      [schrittId, aufgabeId]
+    );
+    if (removed.rowCount === 0) {
+      return res.status(404).json({ error: 'Teilschritt nicht gefunden' });
+    }
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Teilschritt konnte nicht gelöscht werden' });
   }
 });
 
