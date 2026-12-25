@@ -203,6 +203,20 @@ const uploadLimiter = createRateLimiter({
   message: 'Zu viele Datei-Uploads in kurzer Zeit. Bitte später erneut versuchen.'
 });
 
+const exportLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyFn: (req) => `export:${req.user?.id || req.ip || 'unknown'}`,
+  message: 'Zu viele Exporte in kurzer Zeit. Bitte später erneut versuchen.'
+});
+
+const adminActionLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  keyFn: (req) => `admin:${req.user?.id || req.ip || 'unknown'}`,
+  message: 'Zu viele Verwaltungsaktionen in kurzer Zeit. Bitte später erneut versuchen.'
+});
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -505,6 +519,16 @@ function logVerlauf(db, aufgabeId, userId, aktion, alt = null, neu = null) {
   );
 }
 
+const VALID_ROLLEN = new Set(['mitarbeiter', 'vorgesetzter']);
+
+function logMitarbeiterVerlauf(db, mitarbeiterId, userId, aktion, alt = null, neu = null) {
+  return db.query(
+    `INSERT INTO mitarbeiter_verlauf (mitarbeiter_id, geaendert_von, aktion, alter_wert, neuer_wert)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [mitarbeiterId, userId, aktion, alt === null ? null : String(alt), neu === null ? null : String(neu)]
+  );
+}
+
 function dispatchTaskEmailsAsync(targetIds, payload) {
   const uniqueIds = [...new Set(targetIds.map(Number).filter(n => Number.isInteger(n) && n > 0))];
   if (uniqueIds.length === 0 || !process.env.RESEND_API_KEY) return;
@@ -787,6 +811,219 @@ function sanitizeMimeType(rawMime) {
   return m;
 }
 
+function stripHtmlToText(html) {
+  const clean = sanitizeRichHtml(html);
+  if (!clean) return '';
+  return clean
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:p|div|li)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '- ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function escapeCsvCell(value) {
+  let s = String(value ?? '').replace(/\0/g, '').replace(/\r\n?/g, '\n');
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+function extractDateKey(value) {
+  if (!value) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    const m = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) return m[1];
+  }
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  const y = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  const da = String(d.getDate()).padStart(2, '0');
+  return `${y}-${mo}-${da}`;
+}
+
+function addDaysToDateKey(dateKey, days) {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function formatGermanDate(value) {
+  const dk = extractDateKey(value);
+  if (!dk) return '';
+  const [y, m, d] = dk.split('-');
+  return `${d}.${m}.${y}`;
+}
+
+function formatGermanDateTime(value) {
+  if (!value) return '';
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Europe/Berlin'
+  });
+}
+
+function escapeIcsText(value) {
+  return String(value ?? '')
+    .replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\n/g, '\\n');
+}
+
+function foldIcsLine(line) {
+  const maxBytes = 75;
+  const parts = [];
+  let current = '';
+  let currentBytes = 0;
+
+  for (const ch of line) {
+    const chBytes = Buffer.byteLength(ch, 'utf8');
+    const limit = parts.length === 0 ? maxBytes : maxBytes - 1;
+    if (currentBytes + chBytes > limit && current.length > 0) {
+      parts.push(current);
+      current = ch;
+      currentBytes = chBytes;
+    } else {
+      current += ch;
+      currentBytes += chBytes;
+    }
+  }
+  parts.push(current);
+  return parts.join('\r\n ');
+}
+
+function formatIcsUtcStamp(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(d.getTime())) return formatIcsUtcStamp(new Date());
+  const pad = (n) => String(n).padStart(2, '0');
+  return (
+    `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}` +
+    `T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`
+  );
+}
+
+async function loadFilteredTasksForExport(user, query = {}, { requireDueDate = false } = {}) {
+  const isBoss = user.rolle === 'vorgesetzter';
+  const where = [];
+  const params = [];
+  const addParam = (val) => {
+    params.push(val);
+    return `$${params.length}`;
+  };
+
+  let projektId = null;
+  if (query.projekt_id !== undefined && query.projekt_id !== null && query.projekt_id !== '') {
+    const parsedProjekt = Number(query.projekt_id);
+    if (!Number.isInteger(parsedProjekt) || parsedProjekt <= 0) {
+      return { errorStatus: 400, error: 'Ungültige Projekt-ID' };
+    }
+    const access = await getProjectAccess(parsedProjekt, user);
+    if (access.errorStatus) {
+      return { errorStatus: access.errorStatus, error: access.error };
+    }
+    projektId = parsedProjekt;
+    where.push(`a.projekt_id = ${addParam(projektId)}`);
+  }
+
+  if (projektId === null) {
+    if (!isBoss) {
+      const uidRef = addParam(user.id);
+      where.push(`v.empfaenger_id = ${uidRef}`);
+      where.push(`(v.status != 'erledigt' OR v.erledigt_am IS NULL OR v.erledigt_am >= NOW() - INTERVAL '24 hours')`);
+    } else if (query.alle !== '1') {
+      const daysRef = addParam(HISTORY_DAYS);
+      where.push(`(v.status != 'erledigt' OR v.erledigt_am IS NULL OR v.erledigt_am >= NOW() - (${daysRef} * INTERVAL '1 day'))`);
+    }
+
+    if (isBoss && query.bereich === 'mine') {
+      where.push(`v.empfaenger_id = ${addParam(user.id)}`);
+    } else if (isBoss && query.bereich === 'employees') {
+      where.push(`v.empfaenger_id <> ${addParam(user.id)}`);
+    }
+
+    if (isBoss && query.empfaenger_id && query.empfaenger_id !== 'alle') {
+      const eid = Number(query.empfaenger_id);
+      if (!Number.isInteger(eid) || eid <= 0) {
+        return { errorStatus: 400, error: 'Ungültige Mitarbeiter-ID' };
+      }
+      where.push(`v.empfaenger_id = ${addParam(eid)}`);
+    }
+
+    if (isBoss && typeof query.abteilung === 'string' && query.abteilung.trim() && query.abteilung !== 'alle') {
+      const abt = query.abteilung.trim();
+      if (abt === '__none__') {
+        where.push(`(v.empfaenger_abteilung IS NULL OR TRIM(v.empfaenger_abteilung) = '')`);
+      } else {
+        where.push(`v.empfaenger_abteilung = ${addParam(abt.slice(0, 120))}`);
+      }
+    }
+  }
+
+  const filter = typeof query.status === 'string' ? query.status.trim() : '';
+  if (filter === 'offen') {
+    where.push(`v.status != 'erledigt'`);
+  } else if (filter === 'erledigt') {
+    where.push(`v.status = 'erledigt'`);
+  } else if (filter === 'in_bearbeitung') {
+    where.push(`v.status = 'in_bearbeitung'`);
+  } else if (filter === 'vorgesetzter') {
+    where.push(`v.herkunft_typ = 'vom_vorgesetzten'`);
+  } else if (filter === 'selbst') {
+    where.push(`v.herkunft_typ = 'selbst_festgelegt'`);
+  }
+
+  if (requireDueDate) {
+    where.push(`v.faellig_am IS NOT NULL`);
+  }
+
+  const sql = `
+    SELECT v.*, p.name AS projekt_name
+    FROM v_aufgaben_uebersicht v
+    JOIN aufgaben a ON a.id = v.id
+    LEFT JOIN projekte p ON p.id = a.projekt_id
+    ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+    ORDER BY v.faellig_am ASC NULLS LAST, v.erteilt_am DESC, v.id DESC
+  `;
+
+  const result = await pool.query(sql, params);
+  let rows = result.rows;
+
+  const rawSearch = typeof query.suche === 'string' ? query.suche.trim().slice(0, 200) : '';
+  if (rawSearch) {
+    const tokens = rawSearch.toLowerCase().split(/\s+/).filter(Boolean);
+    rows = rows.filter(r => {
+      const hay = `${r.titel || ''} ${stripHtmlToText(r.beschreibung)} ${r.empfaenger_name || ''} ${r.auftraggeber_name || ''} ${r.projekt_name || ''}`.toLowerCase();
+      return tokens.every(tok => hay.includes(tok));
+    });
+  }
+
+  return { rows, projektId };
+}
+
 async function getProjectAccess(projektId, user) {
   const pid = Number(projektId);
   if (!Number.isInteger(pid) || pid <= 0) {
@@ -1028,6 +1265,20 @@ async function initDatabase() {
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS profilbild_daten BYTEA;`);
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS profilbild_mime VARCHAR(50);`);
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS profilbild_version INTEGER NOT NULL DEFAULT 0;`);
+    await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS deaktiviert_am TIMESTAMPTZ;`);
+    await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS deaktiviert_von INTEGER REFERENCES mitarbeiter(id) ON DELETE SET NULL;`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS mitarbeiter_verlauf (
+        id SERIAL PRIMARY KEY,
+        mitarbeiter_id INTEGER NOT NULL REFERENCES mitarbeiter(id) ON DELETE CASCADE,
+        geaendert_von INTEGER REFERENCES mitarbeiter(id) ON DELETE SET NULL,
+        aktion VARCHAR(50) NOT NULL,
+        alter_wert TEXT,
+        neuer_wert TEXT,
+        zeitstempel TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_mitarbeiter_verlauf_mid ON mitarbeiter_verlauf(mitarbeiter_id, id DESC);`);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS auth_tokens (
         token_hash TEXT PRIMARY KEY,
@@ -1416,16 +1667,19 @@ app.get('/api/mitarbeiter', authMiddleware, async (req, res) => {
     return res.status(403).json({ error: 'Nur Vorgesetzte dürfen die Mitarbeiterliste abrufen' });
   }
 
+  const inklInaktiv = req.query.inkl_inaktiv === '1';
   try {
     const result = await pool.query(
       `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle,
+              m.abteilung_id, m.aktiv, m.deaktiviert_am,
               COALESCE(m.profilbild_version, 0)::int AS profilbild_version,
               (m.profilbild_daten IS NOT NULL) AS hat_profilbild,
               a.name AS abteilung
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON m.abteilung_id = a.id
-       WHERE m.aktiv = TRUE AND m.freigegeben = TRUE
-       ORDER BY m.nachname ASC`
+       WHERE m.freigegeben = TRUE
+         ${inklInaktiv ? '' : 'AND m.aktiv = TRUE'}
+       ORDER BY m.aktiv DESC, m.nachname ASC, m.vorname ASC`
     );
     res.json(result.rows);
   } catch (err) {
@@ -1650,6 +1904,199 @@ app.delete('/api/mitarbeiter/:id/ablehnen', authMiddleware, async (req, res) => 
   }
 });
 
+app.patch('/api/mitarbeiter/:id', authMiddleware, adminActionLimiter, async (req, res) => {
+  if (req.user.rolle !== 'vorgesetzter') {
+    return res.status(403).json({ error: 'Nur Vorgesetzte dürfen Mitarbeiterkonten verwalten' });
+  }
+
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).json({ error: 'Ungültige Mitarbeiter-ID' });
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const hasRolle = Object.prototype.hasOwnProperty.call(body, 'rolle');
+  const hasAbteilung = Object.prototype.hasOwnProperty.call(body, 'abteilung_id');
+  const hasAktiv = Object.prototype.hasOwnProperty.call(body, 'aktiv');
+
+  if (!hasRolle && !hasAbteilung && !hasAktiv) {
+    return res.status(400).json({ error: 'Keine Änderungen übermittelt' });
+  }
+
+  let nextRolleInput;
+  if (hasRolle) {
+    nextRolleInput = typeof body.rolle === 'string' ? body.rolle.trim() : '';
+    if (!VALID_ROLLEN.has(nextRolleInput)) {
+      return res.status(400).json({ error: 'Ungültige Rolle' });
+    }
+  }
+
+  let nextAbteilungInput = null;
+  if (hasAbteilung) {
+    if (body.abteilung_id === null || body.abteilung_id === '') {
+      nextAbteilungInput = null;
+    } else {
+      const parsedAbt = Number(body.abteilung_id);
+      if (!Number.isInteger(parsedAbt) || parsedAbt <= 0) {
+        return res.status(400).json({ error: 'Ungültige Abteilung' });
+      }
+      nextAbteilungInput = parsedAbt;
+    }
+  }
+
+  if (hasAktiv && typeof body.aktiv !== 'boolean') {
+    return res.status(400).json({ error: 'Ungültiger Konto-Status' });
+  }
+
+  const isSelf = targetId === Number(req.user.id);
+  if (isSelf && hasAktiv && body.aktiv === false) {
+    return res.status(400).json({ error: 'Sie können Ihr eigenes Konto nicht deaktivieren' });
+  }
+  if (isSelf && hasRolle && nextRolleInput !== req.user.rolle) {
+    return res.status(400).json({ error: 'Sie können Ihre eigene Rolle nicht selbst ändern' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const targetRes = await client.query(
+      `SELECT id, vorname, nachname, email, rolle, abteilung_id, aktiv, freigegeben, deaktiviert_am
+       FROM mitarbeiter
+       WHERE id = $1 AND freigegeben = TRUE
+       FOR UPDATE`,
+      [targetId]
+    );
+    if (targetRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Mitarbeiterkonto nicht gefunden' });
+    }
+
+    const current = targetRes.rows[0];
+    const nextRolle = hasRolle ? nextRolleInput : current.rolle;
+    const nextAbteilungId = hasAbteilung
+      ? nextAbteilungInput
+      : (current.abteilung_id === null ? null : Number(current.abteilung_id));
+    const currentAbteilungId = current.abteilung_id === null ? null : Number(current.abteilung_id);
+    const nextAktiv = hasAktiv ? body.aktiv : Boolean(current.aktiv);
+
+    if (hasAbteilung && nextAbteilungId !== null) {
+      const abtCheck = await client.query('SELECT id FROM abteilungen WHERE id = $1', [nextAbteilungId]);
+      if (abtCheck.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Ausgewählte Abteilung existiert nicht' });
+      }
+    }
+
+    const losesActiveBoss =
+      current.rolle === 'vorgesetzter' &&
+      Boolean(current.aktiv) &&
+      (nextRolle !== 'vorgesetzter' || !nextAktiv);
+
+    if (losesActiveBoss) {
+      const bossesRes = await client.query(
+        `SELECT id FROM mitarbeiter
+         WHERE rolle = 'vorgesetzter' AND aktiv = TRUE AND freigegeben = TRUE
+         FOR UPDATE`
+      );
+      const remainingBosses = bossesRes.rows.filter(r => Number(r.id) !== targetId).length;
+      if (remainingBosses === 0) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Mindestens ein aktiver Vorgesetzter muss erhalten bleiben' });
+      }
+    }
+
+    const rolleChanged = nextRolle !== current.rolle;
+    const abteilungChanged = nextAbteilungId !== currentAbteilungId;
+    const aktivChanged = nextAktiv !== Boolean(current.aktiv);
+
+    if (!rolleChanged && !abteilungChanged && !aktivChanged) {
+      await client.query('ROLLBACK');
+      const sameRes = await pool.query(
+        `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle,
+                m.abteilung_id, m.aktiv, m.deaktiviert_am,
+                COALESCE(m.profilbild_version, 0)::int AS profilbild_version,
+                (m.profilbild_daten IS NOT NULL) AS hat_profilbild,
+                a.name AS abteilung
+         FROM mitarbeiter m
+         LEFT JOIN abteilungen a ON m.abteilung_id = a.id
+         WHERE m.id = $1`,
+        [targetId]
+      );
+      return res.json({ success: true, changed: false, user: sameRes.rows[0] });
+    }
+
+    const invalidateTokens = rolleChanged || !nextAktiv;
+    const deaktiviertAmSql = !nextAktiv && aktivChanged
+      ? 'NOW()'
+      : (nextAktiv ? 'NULL' : 'deaktiviert_am');
+    const deaktiviertVonSql = !nextAktiv && aktivChanged
+      ? '$5'
+      : (nextAktiv ? 'NULL' : 'deaktiviert_von');
+
+    const updateParams = [nextRolle, nextAbteilungId, nextAktiv, targetId];
+    if (!nextAktiv && aktivChanged) updateParams.push(req.user.id);
+
+    await client.query(
+      `UPDATE mitarbeiter
+       SET rolle = $1,
+           abteilung_id = $2,
+           aktiv = $3,
+           deaktiviert_am = ${deaktiviertAmSql},
+           deaktiviert_von = ${deaktiviertVonSql},
+           token_version = token_version + ${invalidateTokens ? 1 : 0},
+           aktualisiert_am = NOW()
+       WHERE id = $4`,
+      updateParams
+    );
+
+    if (!nextAktiv && aktivChanged) {
+      await client.query('DELETE FROM auth_tokens WHERE mitarbeiter_id = $1', [targetId]);
+    }
+
+    if (rolleChanged) {
+      await logMitarbeiterVerlauf(client, targetId, req.user.id, 'ROLLE_GEAENDERT', current.rolle, nextRolle);
+    }
+    if (abteilungChanged) {
+      await logMitarbeiterVerlauf(client, targetId, req.user.id, 'ABTEILUNG_GEAENDERT', currentAbteilungId, nextAbteilungId);
+    }
+    if (aktivChanged) {
+      await logMitarbeiterVerlauf(
+        client,
+        targetId,
+        req.user.id,
+        nextAktiv ? 'REAKTIVIERT' : 'DEAKTIVIERT',
+        current.aktiv ? 'aktiv' : 'inaktiv',
+        nextAktiv ? 'aktiv' : 'inaktiv'
+      );
+    }
+
+    await client.query('COMMIT');
+
+    const refreshed = await pool.query(
+      `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle,
+              m.abteilung_id, m.aktiv, m.deaktiviert_am,
+              COALESCE(m.profilbild_version, 0)::int AS profilbild_version,
+              (m.profilbild_daten IS NOT NULL) AS hat_profilbild,
+              a.name AS abteilung
+       FROM mitarbeiter m
+       LEFT JOIN abteilungen a ON m.abteilung_id = a.id
+       WHERE m.id = $1`,
+      [targetId]
+    );
+    res.json({ success: true, changed: true, user: refreshed.rows[0] });
+  } catch (err) {
+    try { await client.query('ROLLBACK'); } catch (_) {}
+    if (err.code === '23503') {
+      return res.status(400).json({ error: 'Ungültige Abteilung' });
+    }
+    console.error(err);
+    res.status(500).json({ error: 'Mitarbeiterkonto konnte nicht aktualisiert werden' });
+  } finally {
+    client.release();
+  }
+});
+
 app.get('/api/abteilungen', async (req, res) => {
   try {
     const result = await pool.query('SELECT id, name, kuerzel FROM abteilungen ORDER BY name ASC');
@@ -1691,6 +2138,148 @@ app.get('/api/aufgaben', authMiddleware, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Aufgaben konnten nicht geladen werden' });
+  }
+});
+
+app.get('/api/aufgaben/export.csv', authMiddleware, exportLimiter, async (req, res) => {
+  try {
+    const loaded = await loadFilteredTasksForExport(req.user, req.query);
+    if (loaded.errorStatus) {
+      return res.status(loaded.errorStatus).json({ error: loaded.error });
+    }
+
+    const headers = [
+      'ID',
+      'Titel',
+      'Beschreibung',
+      'Priorität',
+      'Status',
+      'Fällig am',
+      'Empfänger',
+      'Abteilung',
+      'Auftraggeber',
+      'Herkunft',
+      'Projekt',
+      'Erteilt am',
+      'Erledigt am'
+    ];
+
+    const prioLabel = { hoch: 'Hoch', mittel: 'Mittel', niedrig: 'Niedrig' };
+    const statusLabel = { offen: 'Offen', in_bearbeitung: 'In Bearbeitung', erledigt: 'Erledigt' };
+    const herkunftLabel = { vom_vorgesetzten: 'Vom Vorgesetzten', selbst_festgelegt: 'Selbst festgelegt' };
+
+    const lines = [headers.map(escapeCsvCell).join(';')];
+    for (const r of loaded.rows) {
+      lines.push([
+        r.id,
+        r.titel,
+        stripHtmlToText(r.beschreibung),
+        prioLabel[r.prioritaet] || r.prioritaet || '',
+        statusLabel[r.status] || r.status || '',
+        formatGermanDate(r.faellig_am),
+        r.empfaenger_name || '',
+        r.empfaenger_abteilung || '',
+        r.auftraggeber_name || '',
+        herkunftLabel[r.herkunft_typ] || r.herkunft_typ || '',
+        r.projekt_name || '',
+        formatGermanDateTime(r.erteilt_am),
+        formatGermanDateTime(r.erledigt_am)
+      ].map(escapeCsvCell).join(';'));
+    }
+
+    const today = extractDateKey(new Date()) || 'export';
+    const filename = loaded.projektId
+      ? `becker-solingen-projekt-${loaded.projektId}-aufgaben-${today}.csv`
+      : `becker-solingen-aufgaben-${today}.csv`;
+
+    const csvBody = '\uFEFF' + lines.join('\r\n') + '\r\n';
+    const safeMime = sanitizeMimeType('text/csv');
+    res.setHeader('Content-Type', `${safeMime}; charset=utf-8`);
+    res.setHeader('Content-Disposition', buildContentDisposition(filename));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(Buffer.from(csvBody, 'utf8'));
+  } catch (err) {
+    console.error('CSV-Export-Fehler:', err);
+    res.status(500).json({ error: 'CSV-Export fehlgeschlagen' });
+  }
+});
+
+app.get('/api/aufgaben/kalender.ics', authMiddleware, exportLimiter, async (req, res) => {
+  try {
+    const loaded = await loadFilteredTasksForExport(req.user, req.query, { requireDueDate: true });
+    if (loaded.errorStatus) {
+      return res.status(loaded.errorStatus).json({ error: loaded.error });
+    }
+
+    const dtStamp = formatIcsUtcStamp(new Date());
+    const calName = loaded.projektId
+      ? `Becker Solingen – Projekt #${loaded.projektId}`
+      : 'Becker Solingen – Aufgabenkalender';
+
+    const icsLines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Becker Solingen//Aufgabenportal//DE',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      foldIcsLine(`X-WR-CALNAME:${escapeIcsText(calName)}`)
+    ];
+
+    const prioToIcs = { hoch: 1, mittel: 5, niedrig: 9 };
+    const statusLabel = { offen: 'Offen', in_bearbeitung: 'In Bearbeitung', erledigt: 'Erledigt' };
+
+    for (const r of loaded.rows) {
+      const dueKey = extractDateKey(r.faellig_am);
+      if (!dueKey) continue;
+      const startCompact = dueKey.replace(/-/g, '');
+      const endCompact = addDaysToDateKey(dueKey, 1).replace(/-/g, '');
+
+      const descParts = [];
+      const plainDesc = stripHtmlToText(r.beschreibung);
+      if (plainDesc) descParts.push(plainDesc);
+      descParts.push(`Status: ${statusLabel[r.status] || r.status}`);
+      descParts.push(`Priorität: ${r.prioritaet || 'mittel'}`);
+      if (r.empfaenger_name) descParts.push(`Zugewiesen an: ${r.empfaenger_name}`);
+      if (r.auftraggeber_name) descParts.push(`Erteilt von: ${r.auftraggeber_name}`);
+      if (r.projekt_name) descParts.push(`Projekt: ${r.projekt_name}`);
+
+      const icsStatus = r.status === 'erledigt' ? 'COMPLETED' : 'CONFIRMED';
+      const prefix = r.status === 'erledigt' ? '[Erledigt] ' : '';
+
+      icsLines.push('BEGIN:VEVENT');
+      icsLines.push(foldIcsLine(`UID:aufgabe-${Number(r.id)}@becker-solingen.local`));
+      icsLines.push(`DTSTAMP:${dtStamp}`);
+      icsLines.push(`LAST-MODIFIED:${formatIcsUtcStamp(r.aktualisiert_am || r.erteilt_am || new Date())}`);
+      icsLines.push(`DTSTART;VALUE=DATE:${startCompact}`);
+      icsLines.push(`DTEND;VALUE=DATE:${endCompact}`);
+      icsLines.push(foldIcsLine(`SUMMARY:${escapeIcsText(`${prefix}${r.titel || 'Aufgabe'}`)}`));
+      icsLines.push(foldIcsLine(`DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`));
+      icsLines.push(`STATUS:${icsStatus}`);
+      icsLines.push(`PRIORITY:${prioToIcs[r.prioritaet] || 5}`);
+      if (r.projekt_name) {
+        icsLines.push(foldIcsLine(`CATEGORIES:${escapeIcsText(r.projekt_name)}`));
+      }
+      icsLines.push(foldIcsLine(`URL:${escapeIcsText(APP_URL)}`));
+      icsLines.push('END:VEVENT');
+    }
+
+    icsLines.push('END:VCALENDAR');
+
+    const today = extractDateKey(new Date()) || 'kalender';
+    const filename = loaded.projektId
+      ? `becker-solingen-projekt-${loaded.projektId}-${today}.ics`
+      : `becker-solingen-kalender-${today}.ics`;
+
+    const safeMime = sanitizeMimeType('text/calendar');
+    res.setHeader('Content-Type', `${safeMime}; charset=utf-8`);
+    res.setHeader('Content-Disposition', buildContentDisposition(filename));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(Buffer.from(icsLines.join('\r\n') + '\r\n', 'utf8'));
+  } catch (err) {
+    console.error('iCal-Export-Fehler:', err);
+    res.status(500).json({ error: 'iCal-Export fehlgeschlagen' });
   }
 });
 

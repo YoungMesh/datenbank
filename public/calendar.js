@@ -207,6 +207,34 @@ function onCalSearchInput(val) {
   renderCalendar();
 }
 
+async function exportCalendarIcs() {
+  if (!currentUser || typeof downloadAuthenticatedFile !== 'function') return;
+  const params = new URLSearchParams();
+  const inProject = typeof isInsideProjectWorkspace === 'function' && isInsideProjectWorkspace();
+
+  if (inProject && activeProjectId) {
+    params.set('projekt_id', String(activeProjectId));
+  } else if (currentUser.rolle === 'vorgesetzter') {
+    params.set('alle', '1');
+    params.set('bereich', calScope === 'employees' ? 'employees' : 'mine');
+    if (calScope === 'employees') {
+      if (calSelectedDept && calSelectedDept !== 'alle') params.set('abteilung', calSelectedDept);
+      if (calSelectedEmpId && calSelectedEmpId !== 'alle') params.set('empfaenger_id', String(calSelectedEmpId));
+    }
+  }
+
+  if (calStatusFilter && calStatusFilter !== 'alle') params.set('status', calStatusFilter);
+  if (calSearchQuery.trim()) params.set('suche', calSearchQuery.trim());
+
+  const qs = params.toString();
+  try {
+    await downloadAuthenticatedFile(`/api/aufgaben/kalender.ics${qs ? `?${qs}` : ''}`, 'becker-solingen-kalender.ics');
+    showToast('iCal-Export (.ics) gestartet.');
+  } catch (err) {
+    showToast(err.message || 'iCal-Export fehlgeschlagen.', true);
+  }
+}
+
 function renderCalEmpControls() {
   const isBoss = currentUser && currentUser.rolle === 'vorgesetzter';
   const scopeBar = document.getElementById('calScopeBar');

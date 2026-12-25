@@ -365,6 +365,7 @@
                 <button type="button" data-onclick="setFilter('selbst')" id="f-selbst" class="filter-pill">Selbst festgelegt</button>
                 <button type="button" data-onclick="setFilter('erledigt')" id="f-erledigt" class="filter-pill">Erledigt</button>
               </div>
+              <button type="button" data-onclick="exportTasksCsv()" class="ds-btn-ghost" title="Aufgabenliste als CSV exportieren">↓ CSV</button>
               <button type="button" data-onclick="refreshTasks()" class="ds-btn-ghost" title="Aufgaben aktualisieren">↻</button>
             </div>
 
@@ -378,12 +379,18 @@
                   <h3 class="text-sm font-semibold text-ink">Teamübersicht</h3>
                   <p id="employeesDirectoryCount" class="text-[11px] text-muted">0 Personen</p>
                 </div>
-                <div class="picker-search-wrap" style="width:min(100%,240px);margin-bottom:0;">
-                  <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="8"></circle>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                  </svg>
-                  <input id="empDirectorySearchInput" type="search" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onEmpDirectorySearchInput(this.value)" class="picker-search-input" />
+                <div class="employees-directory-tools">
+                  <label class="emp-only-open-label">
+                    <input type="checkbox" id="empShowInactiveToggle" class="assignee-check" data-onchange="toggleShowInactiveEmployees(this.checked)" />
+                    <span>Inaktive anzeigen</span>
+                  </label>
+                  <div class="picker-search-wrap" style="width:min(100%,240px);margin-bottom:0;">
+                    <svg class="picker-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="11" cy="11" r="8"></circle>
+                      <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                    </svg>
+                    <input id="empDirectorySearchInput" type="search" autocomplete="off" placeholder="Mitarbeiter suchen…" data-oninput="onEmpDirectorySearchInput(this.value)" class="picker-search-input" />
+                  </div>
                 </div>
               </div>
               <div id="employeesDirectoryGrid" class="employees-cards-grid"></div>
@@ -483,6 +490,10 @@
                 <button type="button" id="calModeTwoWeeks" data-onclick="setCalendarMode('twoweeks')" class="cal-mode-btn">2 Wochen</button>
                 <button type="button" id="calModeMonth" data-onclick="setCalendarMode('month')" class="cal-mode-btn">Monat</button>
               </div>
+
+              <button type="button" data-onclick="exportCalendarIcs()" class="cal-ghost-btn" title="Kalenderansicht als .ics exportieren">
+                ↓ .ics
+              </button>
 
               <button type="button" data-onclick="refreshTasks()" class="cal-ghost-btn" title="Kalender aktualisieren">
                 ↻
@@ -984,6 +995,42 @@
         <div class="cal-modal-actions">
           <button type="button" data-onclick="closeProjectModal()" class="cal-ghost-btn">Abbrechen</button>
           <button id="projectModalSubmitBtn" type="submit" class="cal-primary-btn">Projekt erstellen</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="employeeEditModal" class="cal-modal-backdrop hidden" data-onclick="closeEmployeeEditModal()">
+    <div class="cal-modal" data-onclick="event.stopPropagation()">
+      <div class="cal-modal-head">
+        <div>
+          <span class="cal-modal-title">Mitarbeiter verwalten</span>
+          <p id="empEditSubtitle" class="text-xs text-muted mt-0.5"></p>
+        </div>
+        <button type="button" data-onclick="closeEmployeeEditModal()" class="cal-modal-close" aria-label="Schließen">×</button>
+      </div>
+      <form id="employeeEditForm" data-onsubmit="handleEmployeeEditSubmit(event)" class="cal-modal-body space-y-3.5">
+        <input id="empEditId" type="hidden" />
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1" for="empEditRolle">Rolle</label>
+          <select id="empEditRolle" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm">
+            <option value="mitarbeiter">Mitarbeiter/in</option>
+            <option value="vorgesetzter">Vorgesetzte/r</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-muted mb-1" for="empEditAbteilung">Abteilung</label>
+          <select id="empEditAbteilung" class="w-full px-3.5 py-2.5 rounded-xl bg-white border border-sandBorder text-sm"></select>
+        </div>
+        <label class="emp-only-open-label" id="empEditAktivWrap">
+          <input type="checkbox" id="empEditAktiv" class="assignee-check" />
+          <span>Konto aktiv (Anmeldung erlaubt)</span>
+        </label>
+        <p id="empEditHint" class="text-[11px] text-subtle"></p>
+        <p id="empEditError" role="alert" class="text-sm text-red-700 hidden"></p>
+        <div class="cal-modal-actions">
+          <button type="button" data-onclick="closeEmployeeEditModal()" class="cal-ghost-btn">Abbrechen</button>
+          <button id="empEditSubmitBtn" type="submit" class="cal-primary-btn">Speichern</button>
         </div>
       </form>
     </div>

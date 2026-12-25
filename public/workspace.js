@@ -430,6 +430,227 @@ function onEmpDirectorySearchInput(val) {
   renderEmployeesDirectory();
 }
 
+let showInactiveEmployees = false;
+let allManagedEmployees = [];
+
+function resetEmployeeManagementState() {
+  showInactiveEmployees = false;
+  allManagedEmployees = [];
+  const toggle = document.getElementById('empShowInactiveToggle');
+  if (toggle) toggle.checked = false;
+  closeEmployeeEditModal();
+}
+
+function getManagedEmployeePool() {
+  if (showInactiveEmployees && allManagedEmployees.length > 0) return allManagedEmployees;
+  return allMitarbeiter;
+}
+
+async function loadManagedEmployees() {
+  if (!currentUser || currentUser.rolle !== 'vorgesetzter') return;
+  try {
+    const list = await apiFetch('/api/mitarbeiter?inkl_inaktiv=1');
+    allManagedEmployees = Array.isArray(list) ? list : [];
+    if (activeView === 'employees') renderEmployeesDirectory();
+  } catch (err) {
+    showToast(err.message || 'Mitarbeiterliste konnte nicht geladen werden.', true);
+  }
+}
+
+async function toggleShowInactiveEmployees(checked) {
+  showInactiveEmployees = Boolean(checked);
+  if (showInactiveEmployees) {
+    await loadManagedEmployees();
+  } else {
+    renderEmployeesDirectory();
+  }
+}
+
+async function downloadAuthenticatedFile(url, fallbackFilename) {
+  const headers = {};
+  const token = getToken();
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
+  const res = await fetch(url, { headers });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401 && token) logout();
+    throw new Error(data.error || 'Download fehlgeschlagen');
+  }
+
+  let filename = fallbackFilename;
+  const disp = res.headers.get('Content-Disposition') || '';
+  const utf8Match = disp.match(/filename\*=UTF-8''([^;]+)/i);
+  const asciiMatch = disp.match(/filename="([^"]+)"/i);
+  if (utf8Match) {
+    try { filename = decodeURIComponent(utf8Match[1]); } catch (_) {}
+  } else if (asciiMatch) {
+    filename = asciiMatch[1];
+  }
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+}
+
+async function exportTasksCsv() {
+  if (!currentUser) return;
+  const params = new URLSearchParams();
+  const inProject = typeof isInsideProjectWorkspace === 'function' && isInsideProjectWorkspace();
+
+  if (inProject && activeProjectId) {
+    params.set('projekt_id', String(activeProjectId));
+  } else if (currentUser.rolle === 'vorgesetzter') {
+    params.set('alle', '1');
+    if (activeView === 'mine') {
+      params.set('bereich', 'mine');
+    } else if (activeView === 'employees') {
+      params.set('bereich', 'employees');
+      if (selectedDeptFilter && selectedDeptFilter !== 'alle') params.set('abteilung', selectedDeptFilter);
+      if (selectedEmployeeId && selectedEmployeeId !== 'alle') params.set('empfaenger_id', String(selectedEmployeeId));
+    }
+  }
+
+  if (currentFilter && currentFilter !== 'alle') params.set('status', currentFilter);
+  const q = (typeof taskSearchQuery === 'string' ? taskSearchQuery : '').trim();
+  if (q) params.set('suche', q);
+
+  const qs = params.toString();
+  try {
+    await downloadAuthenticatedFile(`/api/aufgaben/export.csv${qs ? `?${qs}` : ''}`, 'becker-solingen-aufgaben.csv');
+    showToast('CSV-Export gestartet.');
+  } catch (err) {
+    showToast(err.message || 'CSV-Export fehlgeschlagen.', true);
+  }
+}
+
+async function ensureAbteilungenLoaded() {
+  if (Array.isArray(allAbteilungen) && allAbteilungen.length > 0) return allAbteilungen;
+  try {
+    const list = await apiFetch('/api/abteilungen');
+    allAbteilungen = Array.isArray(list) ? list : [];
+  } catch (_) {
+    allAbteilungen = [];
+  }
+  return allAbteilungen;
+}
+
+async function openEmployeeEditModal(empId) {
+  if (!currentUser || currentUser.rolle !== 'vorgesetzter') return;
+  const mid = Number(empId);
+  const person = getManagedEmployeePool().find(m => Number(m.id) === mid)
+    || allMitarbeiter.find(m => Number(m.id) === mid);
+  if (!person) return;
+
+  const depts = await ensureAbteilungenLoaded();
+  const abtSel = document.getElementById('empEditAbteilung');
+  if (abtSel) {
+    abtSel.innerHTML = '<option value="">Keine Abteilung</option>' +
+      depts.map(a => `<option value="${Number(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+    abtSel.value = person.abteilung_id != null ? String(person.abteilung_id) : '';
+  }
+
+  const isSelf = mid === Number(currentUser.id);
+  document.getElementById('empEditId').value = String(mid);
+  document.getElementById('empEditSubtitle').textContent = `${person.vorname} ${person.nachname} · ${person.email || ''}`;
+
+  const roleSel = document.getElementById('empEditRolle');
+  roleSel.value = person.rolle === 'vorgesetzter' ? 'vorgesetzter' : 'mitarbeiter';
+  roleSel.disabled = isSelf;
+
+  const aktivCheck = document.getElementById('empEditAktiv');
+  const isActive = person.aktiv !== false;
+  aktivCheck.checked = isActive;
+  aktivCheck.disabled = isSelf;
+
+  const hintEl = document.getElementById('empEditHint');
+  if (hintEl) {
+    hintEl.textContent = isSelf
+      ? 'Hinweis: Eigene Rolle und eigener Konto-Status können nur durch andere Vorgesetzte geändert werden.'
+      : 'Bei Rollenwechsel oder Deaktivierung werden bestehende Sitzungen sofort beendet.';
+  }
+  const errEl = document.getElementById('empEditError');
+  if (errEl) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+  }
+
+  document.getElementById('employeeEditModal')?.classList.remove('hidden');
+}
+
+function closeEmployeeEditModal() {
+  document.getElementById('employeeEditModal')?.classList.add('hidden');
+}
+
+async function handleEmployeeEditSubmit(e) {
+  e.preventDefault();
+  const mid = Number(document.getElementById('empEditId').value);
+  if (!Number.isInteger(mid) || mid <= 0) return;
+
+  const errEl = document.getElementById('empEditError');
+  const btn = document.getElementById('empEditSubmitBtn');
+  const isSelf = mid === Number(currentUser.id);
+  const abtVal = document.getElementById('empEditAbteilung').value;
+  const payload = {
+    abteilung_id: abtVal ? Number(abtVal) : null
+  };
+  if (!isSelf) {
+    payload.rolle = document.getElementById('empEditRolle').value;
+    payload.aktiv = document.getElementById('empEditAktiv').checked;
+  }
+
+  errEl?.classList.add('hidden');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Speichert…';
+  }
+  try {
+    const res = await apiFetch(`/api/mitarbeiter/${mid}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload)
+    });
+    const updated = res?.user;
+    if (isSelf && updated) {
+      currentUser.abteilung = updated.abteilung || null;
+      currentUser.abteilung_id = updated.abteilung_id ?? null;
+      sessionStorage.setItem('becker_user', JSON.stringify(currentUser));
+      const rolleLabel = currentUser.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in';
+      const metaEl = document.getElementById('currentUserMeta');
+      if (metaEl) metaEl.textContent = `${rolleLabel}${currentUser.abteilung ? ' · ' + currentUser.abteilung : ''}`;
+    }
+
+    lastMitarbeiterSnapshot = '';
+    await refreshMitarbeiter();
+    if (showInactiveEmployees) await loadManagedEmployees();
+    else allManagedEmployees = [];
+
+    renderCreateChips();
+    syncCreateDeptUI();
+    renderEmployeesDirectory();
+    if (typeof renderTasks === 'function') renderTasks();
+    closeEmployeeEditModal();
+    showToast(res?.changed === false ? 'Keine Änderungen vorgenommen.' : 'Mitarbeiterkonto aktualisiert.');
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message || 'Änderung fehlgeschlagen.';
+      errEl.classList.remove('hidden');
+    } else {
+      showToast(err.message || 'Änderung fehlgeschlagen.', true);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Speichern';
+    }
+  }
+}
+
 function renderEmployeesDirectory() {
   const wrap = document.getElementById('employeesDirectoryCard');
   if (!wrap || !currentUser || currentUser.rolle !== 'vorgesetzter') return;
@@ -462,9 +683,15 @@ function renderEmployeesDirectory() {
     });
   }
 
-  const filtered = allMitarbeiter
+  const sourceList = getManagedEmployeePool();
+  const filtered = sourceList
     .filter(m => matchesSearchTokens(empDirectorySearch, `${m.vorname} ${m.nachname} ${m.email || ''} ${m.abteilung || ''}`))
-    .sort((a, b) => `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de'));
+    .sort((a, b) => {
+      const aAct = a.aktiv === false ? 1 : 0;
+      const bAct = b.aktiv === false ? 1 : 0;
+      if (aAct !== bAct) return aAct - bAct;
+      return `${a.vorname} ${a.nachname}`.localeCompare(`${b.vorname} ${b.nachname}`, 'de');
+    });
 
   const gridEl = document.getElementById('employeesDirectoryGrid');
   const countEl = document.getElementById('employeesDirectoryCount');
@@ -479,19 +706,21 @@ function renderEmployeesDirectory() {
   gridEl.innerHTML = filtered.map(m => {
     const mid = Number(m.id);
     const isSelf = mid === selfId;
+    const isInactive = m.aktiv === false;
     const open = openByEmp.get(mid) || 0;
     const done = doneByEmp.get(mid) || 0;
     const pCnt = projCountByEmp.get(mid) || 0;
     const initials = getInitials(m.vorname, m.nachname, `${m.vorname} ${m.nachname}`);
     const roleLabel = m.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in';
     return `
-      <div class="employee-profile-card">
+      <div class="employee-profile-card ${isInactive ? 'is-inactive' : ''}">
         <div class="employee-profile-top">
           <span class="emp-avatar ${isSelf ? 'is-selected' : ''} ${getAvatarUrlForPerson(m) ? 'has-img' : ''}">${renderAvatarInnerHtml(m, initials)}</span>
           <div class="min-w-0 flex-1">
             <div class="employee-profile-name">${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}${isSelf ? ' (Du)' : ''}</div>
-            <div class="employee-profile-sub">${escapeHtml(m.abteilung || roleLabel)}</div>
+            <div class="employee-profile-sub">${escapeHtml(m.abteilung || 'Keine Abteilung')} · ${escapeHtml(roleLabel)}</div>
           </div>
+          ${isInactive ? '<span class="dash-pill is-overdue">Inaktiv</span>' : ''}
         </div>
         <div class="employee-profile-metrics">
           <span class="dash-pill ${open > 0 ? 'is-high' : 'is-done'}">${open} offen</span>
@@ -500,7 +729,8 @@ function renderEmployeesDirectory() {
         </div>
         <div class="employee-profile-actions">
           ${!isSelf ? `<button type="button" class="ds-btn-ghost" style="padding:5px 10px;font-size:11.5px;" data-onclick="selectEmployeeFilter(${mid})">Aufgaben</button>` : ''}
-          ${!isSelf ? `<button type="button" class="ds-btn-ghost" style="padding:5px 10px;font-size:11.5px;" data-onclick="openDirectChat(${mid})">Chat</button>` : `<span class="text-[11px] text-muted">${escapeHtml(roleLabel)}</span>`}
+          ${!isSelf && !isInactive ? `<button type="button" class="ds-btn-ghost" style="padding:5px 10px;font-size:11.5px;" data-onclick="openDirectChat(${mid})">Chat</button>` : ''}
+          <button type="button" class="ds-btn-ghost" style="padding:5px 10px;font-size:11.5px;margin-left:auto;" data-onclick="openEmployeeEditModal(${mid})">Verwalten</button>
         </div>
       </div>
     `;

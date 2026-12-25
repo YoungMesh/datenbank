@@ -1040,6 +1040,18 @@ html, body {
   transform: translateY(-1px);
 }
 
+.employees-directory-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.employee-profile-card.is-inactive {
+  opacity: 0.68;
+  border-style: dashed;
+}
+
 .employee-profile-top {
   display: flex;
   align-items: center;

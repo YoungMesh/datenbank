@@ -13,6 +13,7 @@ let selectedDeptFilter = 'alle';
 
 let allMitarbeiter = [];
 let lastMitarbeiterSnapshot = '';
+let allAbteilungen = [];
 
 let createSelectedIds = new Set();
 let createPickerOpen = false;
@@ -786,6 +787,7 @@ function logout() {
   hasLoadedInitialTasks = false;
   isSavingReassign = false;
   resetCalendarState();
+  if (typeof resetEmployeeManagementState === 'function') resetEmployeeManagementState();
   if (typeof resetProjectsState === 'function') resetProjectsState();
   if (typeof resetDirectChatState === 'function') resetDirectChatState();
 
@@ -1134,6 +1136,9 @@ function setActiveView(view) {
   }
   if (isBoss && activeView === 'employees') {
     loadPendingUsers();
+    if (typeof showInactiveEmployees !== 'undefined' && showInactiveEmployees && typeof loadManagedEmployees === 'function') {
+      loadManagedEmployees();
+    }
   } else {
     document.getElementById('pendingUsersCard')?.classList.add('hidden');
   }
@@ -1471,6 +1476,7 @@ async function enterPortal(user) {
   popoverSearch = '';
   popoverDeptFilter = 'alle';
   resetCalendarState();
+  if (typeof resetEmployeeManagementState === 'function') resetEmployeeManagementState();
   if (typeof resetProjectsState === 'function') resetProjectsState();
   if (typeof resetDirectChatState === 'function') resetDirectChatState();
 
@@ -2163,7 +2169,9 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  if (!document.getElementById('projectModal')?.classList.contains('hidden')) {
+  if (!document.getElementById('employeeEditModal')?.classList.contains('hidden')) {
+    if (typeof closeEmployeeEditModal === 'function') closeEmployeeEditModal();
+  } else if (!document.getElementById('projectModal')?.classList.contains('hidden')) {
     closeProjectModal();
   } else if (calDetailTaskId !== null || !document.getElementById('calCreateModal')?.classList.contains('hidden')) {
     closeCalDetailModal();
@@ -2208,9 +2216,10 @@ document.addEventListener('visibilitychange', () => {
   document.addEventListener('keydown', tryUnlockNotificationAudio);
   try {
     const abteilungen = await apiFetch('/api/abteilungen');
+    allAbteilungen = Array.isArray(abteilungen) ? abteilungen : [];
     document.getElementById('regAbteilung').innerHTML =
       '<option value="">Abteilung wählen...</option>' +
-      abteilungen.map(a => `<option value="${Number(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+      allAbteilungen.map(a => `<option value="${Number(a.id)}">${escapeHtml(a.name)}</option>`).join('');
   } catch (_) {}
 
   const savedUser = sessionStorage.getItem('becker_user');
