@@ -992,49 +992,75 @@ async function refreshMitarbeiter() {
 function updateViewTabsUI() {
   if (!currentUser) return;
   const isBoss = currentUser.rolle === 'vorgesetzter';
+  const isDash = activeView === 'dashboard';
   const isMine = activeView === 'mine';
   const isEmp = activeView === 'employees';
   const isCal = activeView === 'calendar';
   const isProj = activeView === 'projects';
   const isMsg = activeView === 'messages';
+  const isSettings = activeView === 'settings';
   const inOpenProj = isProj && typeof activeProjectId === 'number' && activeProjectId !== null;
   const projSub = inOpenProj ? activeProjectSubTab : null;
 
+  const dashBtn = document.getElementById('navViewDashboard');
   const mineBtn = document.getElementById('tabViewMine');
   const empBtn = document.getElementById('tabViewEmployees');
   const calBtn = document.getElementById('tabViewCalendar');
   const projBtn = document.getElementById('tabViewProjects');
   const msgBtn = document.getElementById('tabViewMessages');
+  const setBtn = document.getElementById('navViewSettings');
 
-  mineBtn.classList.toggle('active', isMine);
-  mineBtn.setAttribute('aria-selected', String(isMine));
-  empBtn.classList.toggle('hidden', !isBoss);
-  empBtn.hidden = !isBoss;
-  empBtn.classList.toggle('active', isBoss && isEmp);
-  empBtn.setAttribute('aria-selected', String(isBoss && isEmp));
-  calBtn.classList.toggle('active', isCal);
-  calBtn.setAttribute('aria-selected', String(isCal));
+  dashBtn?.classList.toggle('active', isDash);
+  dashBtn?.setAttribute('aria-selected', String(isDash));
+  mineBtn?.classList.toggle('active', isMine);
+  mineBtn?.setAttribute('aria-selected', String(isMine));
+  if (empBtn) {
+    empBtn.classList.toggle('hidden', !isBoss);
+    empBtn.hidden = !isBoss;
+    empBtn.classList.toggle('active', isBoss && isEmp);
+    empBtn.setAttribute('aria-selected', String(isBoss && isEmp));
+  }
+  calBtn?.classList.toggle('active', isCal);
+  calBtn?.setAttribute('aria-selected', String(isCal));
   projBtn?.classList.toggle('active', isProj);
   projBtn?.setAttribute('aria-selected', String(isProj));
   msgBtn?.classList.toggle('active', isMsg);
   msgBtn?.setAttribute('aria-selected', String(isMsg));
+  setBtn?.classList.toggle('active', isSettings);
+  setBtn?.setAttribute('aria-selected', String(isSettings));
 
   const showTasksWs = isMine || isEmp || (inOpenProj && projSub === 'tasks');
   const showCalWs = isCal || (inOpenProj && projSub === 'calendar');
   const showProjList = isProj && !inOpenProj;
   const showProjHeader = inOpenProj;
-  const showProjChat = inOpenProj && projSub === 'chat';
+  const showProjOverview = inOpenProj && projSub === 'overview';
+  const showProjChat = inOpenProj && (projSub === 'chat' || projSub === 'files');
   const showProjMembers = inOpenProj && projSub === 'members';
 
+  document.getElementById('dashboardView')?.classList.toggle('hidden', !isDash);
+  document.getElementById('settingsView')?.classList.toggle('hidden', !isSettings);
   document.getElementById('tasksWorkspace').classList.toggle('hidden', !showTasksWs);
   document.getElementById('calendarWorkspace').classList.toggle('hidden', !showCalWs);
   document.getElementById('projectsListView')?.classList.toggle('hidden', !showProjList);
   document.getElementById('activeProjectHeader')?.classList.toggle('hidden', !showProjHeader);
-  document.getElementById('projectChatView')?.classList.toggle('hidden', !showProjChat);
+  document.getElementById('projectOverviewView')?.classList.toggle('hidden', !showProjOverview);
+  const chatViewEl = document.getElementById('projectChatView');
+  if (chatViewEl) {
+    chatViewEl.classList.toggle('hidden', !showProjChat);
+    const layoutEl = chatViewEl.querySelector('.project-chat-layout');
+    if (layoutEl) {
+      layoutEl.classList.toggle('is-chat-only', projSub === 'chat');
+      layoutEl.classList.toggle('is-files-only', projSub === 'files');
+    }
+  }
   document.getElementById('projectMembersView')?.classList.toggle('hidden', !showProjMembers);
   document.getElementById('messagesWorkspace')?.classList.toggle('hidden', !isMsg);
   document.getElementById('employeeFilterBar').classList.toggle('hidden', !isBoss || !isEmp);
+  document.getElementById('employeesDirectoryCard')?.classList.toggle('hidden', !isBoss || !isEmp);
   if (!isEmp) closeEmpFilterDropdown();
+
+  if (typeof updateTopbarMeta === 'function') updateTopbarMeta();
+  if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
 }
 
 function setActiveView(view) {
@@ -1042,8 +1068,9 @@ function setActiveView(view) {
   const isBoss = currentUser.rolle === 'vorgesetzter';
   const prevView = activeView;
   if (view === 'employees' && !isBoss) return;
-  const allowedViews = new Set(['mine', 'employees', 'calendar', 'projects', 'messages']);
-  activeView = allowedViews.has(view) ? view : 'mine';
+  const allowedViews = new Set(['dashboard', 'mine', 'employees', 'calendar', 'projects', 'messages', 'settings']);
+  activeView = allowedViews.has(view) ? view : 'dashboard';
+  if (typeof closeMobileSidebar === 'function') closeMobileSidebar();
 
   if (typeof stopProjectChatPolling === 'function') stopProjectChatPolling();
   if (typeof stopDmPolling === 'function') stopDmPolling();
@@ -1071,8 +1098,17 @@ function setActiveView(view) {
   }
 
   updateViewTabsUI();
-  if (activeView === 'mine' || activeView === 'employees') {
+  if (activeView === 'dashboard') {
+    if (typeof renderDashboard === 'function') renderDashboard();
+    if (typeof loadProjects === 'function') loadProjects({ silent: true });
+    if (typeof loadDirectConversations === 'function') loadDirectConversations({ silent: true });
+  } else if (activeView === 'settings') {
+    if (typeof renderSettingsView === 'function') renderSettingsView();
+  } else if (activeView === 'mine' || activeView === 'employees') {
     renderTasks();
+    if (activeView === 'employees' && typeof renderEmployeesDirectory === 'function') {
+      renderEmployeesDirectory();
+    }
   } else if (activeView === 'calendar') {
     renderCalendar();
   } else if (activeView === 'projects') {
@@ -1414,7 +1450,7 @@ function setTaskDueToToday({ force = true } = {}) {
 
 async function enterPortal(user) {
   currentUser = user;
-  activeView = 'mine';
+  activeView = 'dashboard';
   selectedEmployeeId = 'alle';
   selectedDeptFilter = 'alle';
   createSelectedIds = new Set([Number(user.id)]);
@@ -1444,6 +1480,9 @@ async function enterPortal(user) {
   const rolleLabel = user.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in';
   document.getElementById('currentUserName').textContent = `${user.vorname} ${user.nachname}`;
   document.getElementById('currentUserMeta').textContent = `${rolleLabel}${user.abteilung ? ' · ' + user.abteilung : ''}`;
+  const avEl = document.getElementById('sidebarUserAvatar');
+  if (avEl) avEl.textContent = getInitials(user.vorname, user.nachname, `${user.vorname} ${user.nachname}`);
+  if (typeof initSidebarState === 'function') initSidebarState();
 
   const assigneeWrap = document.getElementById('assigneeWrapper');
   if (user.rolle === 'vorgesetzter') {
@@ -1463,6 +1502,10 @@ async function enterPortal(user) {
   ensureSoundToggleButton();
   setTaskDueToToday({ force: true });
   await loadTasks({ force: true });
+  if (typeof loadProjects === 'function') await loadProjects({ silent: true });
+  if (typeof loadDirectConversations === 'function') loadDirectConversations({ silent: true });
+  if (typeof renderDashboard === 'function') renderDashboard();
+  if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
   if (typeof refreshCommUnreadCounts === 'function') {
     refreshCommUnreadCounts({ allowSound: false });
   }
@@ -1565,6 +1608,8 @@ async function handleCreateTask(e) {
       renderCreateChips();
     }
     await loadTasks({ force: true });
+    if (typeof closeCreateTaskDrawer === 'function') closeCreateTaskDrawer();
+    if (activeView === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
     showToast(selectedIds.length > 1 ? `Aufgabe für ${selectedIds.length} Personen erstellt.` : 'Aufgabe gespeichert.');
   } catch (err) {
     showToast(err.message, true);
@@ -1832,16 +1877,44 @@ function renderTasks({ animateNew = false } = {}) {
     }
   }
 
-  document.getElementById('kpiTotal').textContent = scopedTasks.length;
-  document.getElementById('kpiOpen').textContent = scopedTasks.filter(t => t.status !== 'erledigt').length;
-  document.getElementById('kpiAssigned').textContent = scopedTasks.filter(t => t.herkunft_typ === 'vom_vorgesetzten').length;
-  document.getElementById('kpiDone').textContent = scopedTasks.filter(t => t.status === 'erledigt').length;
+  const todayKeyIso = typeof toDateKey === 'function' ? toDateKey(new Date()) : '';
+  const openScoped = scopedTasks.filter(t => t.status !== 'erledigt');
+  const overdueScoped = openScoped.filter(t => {
+    const dk = parseLocalDateKey(t.faellig_am);
+    return dk !== null && todayKeyIso && dk < todayKeyIso;
+  });
+  const doneScoped = scopedTasks.filter(t => t.status === 'erledigt');
 
+  document.getElementById('kpiTotal').textContent = scopedTasks.length;
+  document.getElementById('kpiOpen').textContent = openScoped.length;
+  document.getElementById('kpiAssigned').textContent = scopedTasks.filter(t => t.herkunft_typ === 'vom_vorgesetzten').length;
+  document.getElementById('kpiDone').textContent = doneScoped.length;
+
+  const miniTot = document.getElementById('miniKpiTotal');
+  const miniOpen = document.getElementById('miniKpiOpen');
+  const miniOver = document.getElementById('miniKpiOverdue');
+  const miniDone = document.getElementById('miniKpiDone');
+  if (miniTot) miniTot.textContent = scopedTasks.length;
+  if (miniOpen) miniOpen.textContent = openScoped.length;
+  if (miniOver) miniOver.textContent = overdueScoped.length;
+  if (miniDone) miniDone.textContent = doneScoped.length;
+
+  if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
+  if (typeof renderTaskFilterChips === 'function') renderTaskFilterChips();
+  if (activeView === 'dashboard' && typeof renderDashboard === 'function') renderDashboard();
+  if (activeView === 'employees' && typeof renderEmployeesDirectory === 'function') renderEmployeesDirectory();
+
+  const activeTaskSearch = (typeof taskSearchQuery === 'string' ? taskSearchQuery : '').trim();
   const filtered = scopedTasks.filter(t => {
-    if (currentFilter === 'offen') return t.status !== 'erledigt';
-    if (currentFilter === 'erledigt') return t.status === 'erledigt';
-    if (currentFilter === 'vorgesetzter') return t.herkunft_typ === 'vom_vorgesetzten';
-    if (currentFilter === 'selbst') return t.herkunft_typ === 'selbst_festgelegt';
+    if (currentFilter === 'offen' && t.status === 'erledigt') return false;
+    if (currentFilter === 'erledigt' && t.status !== 'erledigt') return false;
+    if (currentFilter === 'vorgesetzter' && t.herkunft_typ !== 'vom_vorgesetzten') return false;
+    if (currentFilter === 'selbst' && t.herkunft_typ !== 'selbst_festgelegt') return false;
+    if (activeTaskSearch) {
+      const plain = String(t.beschreibung || '').replace(/<[^>]*>/g, ' ');
+      const hay = `${t.titel} ${plain} ${t.empfaenger_name} ${t.auftraggeber_name} ${t.projekt_name || ''}`;
+      if (!matchesSearchTokens(activeTaskSearch, hay)) return false;
+    }
     return true;
   });
 
@@ -1898,6 +1971,7 @@ function renderTasks({ animateNew = false } = {}) {
     const prioClass = Object.hasOwn(prioColors, t.prioritaet) ? prioColors[t.prioritaet] : prioColors.mittel;
     const dueKey = parseLocalDateKey(t.faellig_am);
     const dueText = dueKey ? new Date(dueKey + 'T12:00:00').toLocaleDateString('de-DE') : 'Keine Frist';
+    const isOverdueTask = !isDone && dueKey !== null && todayKeyIso && dueKey < todayKeyIso;
     const projColor = (typeof getSafeProjectColor === 'function') ? getSafeProjectColor(t.projekt_farbe) : '#0071e3';
     const projectBadgeHtml = (!inProject && t.projekt_id && t.projekt_name)
       ? `<button type="button" data-onclick="openProject(${Number(t.projekt_id)})" class="task-project-pill" title="Projekt öffnen"><span class="project-dot-xs" style="background:${projColor}"></span>${escapeHtml(t.projekt_name)}</button>`
@@ -2028,6 +2102,7 @@ function renderTasks({ animateNew = false } = {}) {
               <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full border ${prioClass}">
                 Priorität: ${escapeHtml(t.prioritaet)}
               </span>
+              ${isOverdueTask ? '<span class="dash-pill is-overdue">Überfällig</span>' : ''}
               ${projectBadgeHtml}
             </div>
             <h3 class="font-serif text-lg font-medium ${isDone ? 'line-through text-subtle' : 'text-ink'}">${escapeHtml(t.titel)}</h3>

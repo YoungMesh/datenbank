@@ -104,6 +104,7 @@ async function refreshCommUnreadCounts({ allowSound = true } = {}) {
       msgBadge.textContent = dmTotal;
       msgBadge.classList.toggle('has-open', dmTotal > 0);
     }
+    if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
 
     if (Array.isArray(projects)) {
       projects.forEach(p => {
@@ -166,6 +167,7 @@ async function loadDirectConversations({ silent = false, force = false } = {}) {
       badge.textContent = totalUnread;
       badge.classList.toggle('has-open', totalUnread > 0);
     }
+    if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
     if (force || activeView === 'messages') {
       renderDirectConversationsList();
     }

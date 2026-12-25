@@ -156,6 +156,7 @@ function updateProjectNavBadge() {
     badge.textContent = totalUnread;
     badge.classList.toggle('has-open', totalUnread > 0);
   }
+  if (typeof syncSidebarBadges === 'function') syncSidebarBadges();
   const activeProj = getActiveProject();
   const subBadge = document.getElementById('projSubChatBadge');
   if (subBadge && activeProj) {
@@ -258,13 +259,13 @@ function renderProjectsGrid() {
   }).join('');
 }
 
-async function openProject(projektId, subTab = 'tasks') {
+async function openProject(projektId, subTab = 'overview') {
   const pid = Number(projektId);
   if (!currentUser || !Number.isInteger(pid) || pid <= 0) return;
 
   activeView = 'projects';
   activeProjectId = pid;
-  activeProjectSubTab = ['tasks', 'calendar', 'chat', 'members'].includes(subTab) ? subTab : 'tasks';
+  activeProjectSubTab = ['overview', 'tasks', 'calendar', 'chat', 'files', 'members'].includes(subTab) ? subTab : 'overview';
   projectTasks = [];
   projectChatMessages = [];
   projectFiles = [];
@@ -300,9 +301,11 @@ async function openProject(projektId, subTab = 'tasks') {
   bindProjectDropzone();
   await loadProjectTasks({ force: true });
 
-  if (activeProjectSubTab === 'chat') {
-    await loadProjectChat(pid, { force: true, scrollToBottom: true });
-    startProjectChatPolling();
+  if (activeProjectSubTab === 'overview') {
+    renderProjectOverview();
+  } else if (activeProjectSubTab === 'chat' || activeProjectSubTab === 'files') {
+    await loadProjectChat(pid, { force: true, scrollToBottom: activeProjectSubTab === 'chat' });
+    if (activeProjectSubTab === 'chat') startProjectChatPolling();
   } else if (activeProjectSubTab === 'members') {
     await ensureProjectContacts();
     renderProjectMembersView();
@@ -332,7 +335,7 @@ function closeActiveProject() {
 
 async function setProjectSubTab(subTab) {
   if (activeProjectId === null) return;
-  const next = ['tasks', 'calendar', 'chat', 'members'].includes(subTab) ? subTab : 'tasks';
+  const next = ['overview', 'tasks', 'calendar', 'chat', 'files', 'members'].includes(subTab) ? subTab : 'overview';
   activeProjectSubTab = next;
 
   openPopoverTaskId = null;
@@ -344,22 +347,122 @@ async function setProjectSubTab(subTab) {
   updateViewTabsUI();
   renderActiveProjectHeader();
 
-  if (next === 'tasks') {
+  if (next === 'overview') {
+    await loadProjectTasks({ force: true });
+    renderProjectOverview();
+  } else if (next === 'tasks') {
     await loadProjectTasks({ force: true });
   } else if (next === 'calendar') {
     await loadProjectTasks({ force: true });
     renderCalendar();
-  } else if (next === 'chat') {
+  } else if (next === 'chat' || next === 'files') {
     bindProjectDropzone();
     const draft = projectChatDraftById.get(Number(activeProjectId)) || '';
     const input = document.getElementById('projectChatInput');
     if (input) input.value = draft;
-    await loadProjectChat(activeProjectId, { force: true, scrollToBottom: true });
-    startProjectChatPolling();
+    await loadProjectChat(activeProjectId, { force: true, scrollToBottom: next === 'chat' });
+    if (next === 'chat') startProjectChatPolling();
   } else if (next === 'members') {
     await ensureProjectContacts();
     renderProjectMembersView();
   }
+}
+
+function renderProjectOverview() {
+  const root = document.getElementById('projectOverviewView');
+  const proj = getActiveProject();
+  if (!root || !proj) return;
+
+  const pid = Number(proj.id);
+  const color = getSafeProjectColor(proj.farbe);
+  const total = projectTasks.length || Number(proj.aufgaben_gesamt || 0);
+  const open = projectTasks.length > 0
+    ? projectTasks.filter(t => t.status !== 'erledigt').length
+    : Number(proj.aufgaben_offen || 0);
+  const done = Math.max(0, total - open);
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  const members = Array.isArray(proj.mitglieder) ? proj.mitglieder : [];
+  const recent = [...projectTasks]
+    .sort((a, b) => new Date(b.erledigt_am || b.erteilt_am || 0) - new Date(a.erledigt_am || a.erteilt_am || 0))
+    .slice(0, 5);
+
+  root.innerHTML = `
+    <div class="proj-overview-grid">
+      <div class="dash-panel">
+        <div class="dash-panel-head">
+          <h3 class="dash-panel-title">Projektfortschritt</h3>
+          <span class="dash-pill is-info">${pct} % abgeschlossen</span>
+        </div>
+        <div class="dash-progress-track" style="height:8px;margin-top:0;">
+          <div class="dash-progress-fill" style="width:${pct}%;background:${color};"></div>
+        </div>
+        <div class="proj-overview-stats">
+          <div class="proj-overview-stat">
+            <div class="proj-overview-stat-label">Gesamt</div>
+            <div class="proj-overview-stat-val">${total}</div>
+          </div>
+          <div class="proj-overview-stat">
+            <div class="proj-overview-stat-label">Offen</div>
+            <div class="proj-overview-stat-val" style="color:var(--ds-warning);">${open}</div>
+          </div>
+          <div class="proj-overview-stat">
+            <div class="proj-overview-stat-label">Erledigt</div>
+            <div class="proj-overview-stat-val" style="color:var(--ds-success);">${done}</div>
+          </div>
+        </div>
+        <div class="dash-panel-head" style="margin-top:6px;">
+          <h3 class="dash-panel-title">Letzte Aktivitäten</h3>
+          <button type="button" class="dash-panel-link" data-onclick="setProjectSubTab('tasks')">Zu den Aufgaben →</button>
+        </div>
+        <div class="dash-list">
+          ${recent.length === 0 ? '<div class="dash-empty">Noch keine Aufgaben in diesem Projekt.</div>' : recent.map(t => {
+            const isDone = t.status === 'erledigt';
+            return `
+              <button type="button" class="dash-list-item" data-onclick="openDashboardTask(${Number(t.id)})">
+                <div class="dash-item-main">
+                  <div class="dash-item-title">${escapeHtml(t.titel)}</div>
+                  <div class="dash-item-meta">${isDone ? 'Erledigt' : 'Offen'} · ${escapeHtml(t.empfaenger_name)}</div>
+                </div>
+                <span class="dash-pill ${isDone ? 'is-done' : 'is-info'}">${isDone ? 'Erledigt' : escapeHtml(t.prioritaet)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="dash-side-stack">
+        <div class="dash-panel">
+          <div class="dash-panel-head">
+            <h3 class="dash-panel-title">Projektmitglieder (${members.length})</h3>
+            <button type="button" class="dash-panel-link" data-onclick="setProjectSubTab('members')">Verwalten →</button>
+          </div>
+          <div class="dash-list">
+            ${members.length === 0 ? '<div class="dash-empty">Keine Mitglieder zugeordnet.</div>' : members.slice(0, 6).map(m => `
+              <div class="dash-list-item" style="cursor:default;">
+                <span class="emp-avatar" style="width:28px;height:28px;font-size:10.5px;">${escapeHtml(getInitials(m.vorname, m.nachname, m.name))}</span>
+                <div class="dash-item-main">
+                  <div class="dash-item-title">${escapeHtml(m.name)}</div>
+                  <div class="dash-item-meta">${escapeHtml(m.abteilung || (m.projekt_rolle === 'leitung' ? 'Projektleitung' : 'Mitglied'))}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="dash-panel">
+          <div class="dash-panel-head">
+            <h3 class="dash-panel-title">Schnellzugriff</h3>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <button type="button" class="ds-btn-primary" data-onclick="openCreateTaskDrawer()">+ Aufgabe</button>
+            <button type="button" class="ds-btn-ghost" data-onclick="setProjectSubTab('chat')">Nachrichten</button>
+            <button type="button" class="ds-btn-ghost" data-onclick="setProjectSubTab('files')">Dateien (${Number(proj.dateien_anzahl || projectFiles.length || 0)})</button>
+            <button type="button" class="ds-btn-ghost" data-onclick="setProjectSubTab('calendar')">Kalender</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function renderActiveProjectHeader() {
@@ -398,6 +501,9 @@ function renderActiveProjectHeader() {
     </div>
 
     <div class="project-subtabs" role="tablist" aria-label="Projektbereich">
+      <button type="button" role="tab" aria-selected="${activeProjectSubTab === 'overview'}" data-onclick="setProjectSubTab('overview')" class="project-subtab-btn ${activeProjectSubTab === 'overview' ? 'active' : ''}">
+        <span>Übersicht</span>
+      </button>
       <button type="button" role="tab" aria-selected="${activeProjectSubTab === 'tasks'}" data-onclick="setProjectSubTab('tasks')" class="project-subtab-btn ${activeProjectSubTab === 'tasks' ? 'active' : ''}">
         <span>Aufgaben</span>
         <span class="tab-badge ${openTasks > 0 ? 'has-open' : ''}">${openTasks}</span>
@@ -406,8 +512,12 @@ function renderActiveProjectHeader() {
         <span>Kalender</span>
       </button>
       <button type="button" role="tab" aria-selected="${activeProjectSubTab === 'chat'}" data-onclick="setProjectSubTab('chat')" class="project-subtab-btn ${activeProjectSubTab === 'chat' ? 'active' : ''}">
-        <span>Chat &amp; Dateien</span>
+        <span>Nachrichten</span>
         <span id="projSubChatBadge" class="tab-badge ${unreadChat > 0 ? 'has-open' : ''}">${unreadChat}</span>
+      </button>
+      <button type="button" role="tab" aria-selected="${activeProjectSubTab === 'files'}" data-onclick="setProjectSubTab('files')" class="project-subtab-btn ${activeProjectSubTab === 'files' ? 'active' : ''}">
+        <span>Dateien</span>
+        <span class="tab-badge">${Number(proj.dateien_anzahl || projectFiles.length || 0)}</span>
       </button>
       <button type="button" role="tab" aria-selected="${activeProjectSubTab === 'members'}" data-onclick="setProjectSubTab('members')" class="project-subtab-btn ${activeProjectSubTab === 'members' ? 'active' : ''}">
         <span>Mitglieder</span>
@@ -741,6 +851,12 @@ function setProjectPendingFile(file) {
     return;
   }
   projectPendingFile = file;
+  if (activeProjectSubTab === 'files') {
+    activeProjectSubTab = 'chat';
+    updateViewTabsUI();
+    renderActiveProjectHeader();
+    startProjectChatPolling();
+  }
   document.getElementById('projectPendingFileName').textContent = file.name;
   document.getElementById('projectPendingFileSize').textContent = `(${formatFileSize(file.size)})`;
   document.getElementById('projectPendingFileBar').classList.remove('hidden');
