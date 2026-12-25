@@ -1025,6 +1025,9 @@ async function initDatabase() {
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0;`);
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS email_bestaetigt BOOLEAN NOT NULL DEFAULT TRUE;`);
     await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS freigegeben BOOLEAN NOT NULL DEFAULT TRUE;`);
+    await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS profilbild_daten BYTEA;`);
+    await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS profilbild_mime VARCHAR(50);`);
+    await pool.query(`ALTER TABLE mitarbeiter ADD COLUMN IF NOT EXISTS profilbild_version INTEGER NOT NULL DEFAULT 0;`);
     await pool.query(`
       CREATE TABLE IF NOT EXISTS auth_tokens (
         token_hash TEXT PRIMARY KEY,
@@ -1208,7 +1211,10 @@ app.post('/api/login', loginIpLimiter, loginAccountLimiter, async (req, res) => 
   try {
     const result = await pool.query(
       `SELECT m.id, m.personalnummer, m.vorname, m.nachname, m.email,
-              m.passwort_hash, m.rolle, m.token_version, m.email_bestaetigt, m.freigegeben, a.name AS abteilung
+              m.passwort_hash, m.rolle, m.token_version, m.email_bestaetigt, m.freigegeben,
+              COALESCE(m.profilbild_version, 0)::int AS profilbild_version,
+              (m.profilbild_daten IS NOT NULL) AS hat_profilbild,
+              a.name AS abteilung
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON m.abteilung_id = a.id
        WHERE LOWER(m.email) = LOWER($1) AND m.aktiv = TRUE`,
@@ -1412,7 +1418,10 @@ app.get('/api/mitarbeiter', authMiddleware, async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle, a.name AS abteilung
+      `SELECT m.id, m.vorname, m.nachname, m.email, m.rolle,
+              COALESCE(m.profilbild_version, 0)::int AS profilbild_version,
+              (m.profilbild_daten IS NOT NULL) AS hat_profilbild,
+              a.name AS abteilung
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON m.abteilung_id = a.id
        WHERE m.aktiv = TRUE AND m.freigegeben = TRUE
@@ -1422,6 +1431,144 @@ app.get('/api/mitarbeiter', authMiddleware, async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Mitarbeiter konnten nicht geladen werden' });
+  }
+});
+
+const ALLOWED_AVATAR_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+
+app.get('/api/mitarbeiter/:id/profilbild', async (req, res) => {
+  const targetId = Number(req.params.id);
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    return res.status(400).end();
+  }
+  try {
+    const found = await pool.query(
+      `SELECT profilbild_daten, profilbild_mime
+       FROM mitarbeiter
+       WHERE id = $1 AND aktiv = TRUE AND freigegeben = TRUE AND profilbild_daten IS NOT NULL`,
+      [targetId]
+    );
+    if (found.rowCount === 0) return res.status(404).end();
+    const row = found.rows[0];
+    const mime = ALLOWED_AVATAR_MIMES.has(row.profilbild_mime) ? row.profilbild_mime : 'image/jpeg';
+    res.setHeader('Content-Type', mime);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.send(row.profilbild_daten);
+  } catch (err) {
+    console.error(err);
+    res.status(500).end();
+  }
+});
+
+app.post('/api/profilbild', authMiddleware, uploadLimiter, (req, res) => {
+  const contentType = String(req.headers['content-type'] || '');
+  if (!contentType.toLowerCase().includes('multipart/form-data')) {
+    return res.status(400).json({ error: 'Profilbild muss als multipart/form-data gesendet werden' });
+  }
+
+  let busboy;
+  try {
+    busboy = Busboy({
+      headers: req.headers,
+      limits: { fileSize: MAX_AVATAR_BYTES, files: 1, fields: 2 }
+    });
+  } catch (_) {
+    return res.status(400).json({ error: 'Ungültige Upload-Anfrage' });
+  }
+
+  const chunks = [];
+  let total = 0;
+  let mime = '';
+  let fileSeen = false;
+  let tooLarge = false;
+  let invalidType = false;
+  let responded = false;
+
+  const done = (status, body) => {
+    if (responded) return;
+    responded = true;
+    if (!res.headersSent) res.status(status).json(body);
+  };
+
+  busboy.on('file', (fieldname, stream, info) => {
+    if (fileSeen || fieldname !== 'bild') {
+      stream.resume();
+      return;
+    }
+    fileSeen = true;
+    mime = String(info?.mimeType || '').split(';')[0].trim().toLowerCase();
+    if (!ALLOWED_AVATAR_MIMES.has(mime)) {
+      invalidType = true;
+      stream.resume();
+      return;
+    }
+    stream.on('limit', () => {
+      tooLarge = true;
+      stream.resume();
+    });
+    stream.on('data', (chunk) => {
+      if (tooLarge || invalidType) return;
+      total += chunk.length;
+      if (total > MAX_AVATAR_BYTES) {
+        tooLarge = true;
+        return;
+      }
+      chunks.push(chunk);
+    });
+  });
+
+  busboy.on('error', () => done(400, { error: 'Upload fehlgeschlagen' }));
+
+  busboy.on('finish', async () => {
+    if (invalidType) return done(400, { error: 'Nur JPG, PNG, WebP oder GIF Bilder sind erlaubt.' });
+    if (tooLarge) return done(413, { error: 'Das Bild darf maximal 5 MB groß sein.' });
+    if (!fileSeen || total === 0) return done(400, { error: 'Bitte ein gültiges Bild auswählen.' });
+    try {
+      const buf = Buffer.concat(chunks, total);
+      const updated = await pool.query(
+        `UPDATE mitarbeiter
+         SET profilbild_daten = $1,
+             profilbild_mime = $2,
+             profilbild_version = COALESCE(profilbild_version, 0) + 1
+         WHERE id = $3
+         RETURNING profilbild_version`,
+        [buf, mime, req.user.id]
+      );
+      done(200, {
+        success: true,
+        hat_profilbild: true,
+        profilbild_version: Number(updated.rows[0]?.profilbild_version || 1)
+      });
+    } catch (err) {
+      console.error(err);
+      done(500, { error: 'Profilbild konnte nicht gespeichert werden' });
+    }
+  });
+
+  req.pipe(busboy);
+});
+
+app.delete('/api/profilbild', authMiddleware, async (req, res) => {
+  try {
+    const updated = await pool.query(
+      `UPDATE mitarbeiter
+       SET profilbild_daten = NULL,
+           profilbild_mime = NULL,
+           profilbild_version = COALESCE(profilbild_version, 0) + 1
+       WHERE id = $1
+       RETURNING profilbild_version`,
+      [req.user.id]
+    );
+    res.json({
+      success: true,
+      hat_profilbild: false,
+      profilbild_version: Number(updated.rows[0]?.profilbild_version || 1)
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Profilbild konnte nicht entfernt werden' });
   }
 });
 

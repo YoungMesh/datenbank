@@ -1535,6 +1535,50 @@ html, body {
   font-weight: 600;
 }
 
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 999px;
+  display: block;
+}
+
+.has-img {
+  padding: 0 !important;
+  overflow: hidden;
+  background: transparent !important;
+}
+
+.settings-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ds-border);
+}
+
+.settings-avatar-lg {
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  background: var(--ds-ink);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid var(--ds-border);
+}
+
+.settings-avatar-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
 .cal-modal .cal-primary-btn:hover {
   background: var(--ds-accent-hover);
 }

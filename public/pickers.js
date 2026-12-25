@@ -70,14 +70,45 @@ function renderPickerTruncNote(totalMatches) {
   return `<div class="picker-trunc-note">Zeige ${MAX_PICKER_ROWS} von ${totalMatches} – bitte über die Suche weiter eingrenzen.</div>`;
 }
 
+function getAvatarUrlForPerson(person) {
+  if (!person) return null;
+  const id = Number(person.id);
+  if (!Number.isInteger(id) || id <= 0) return null;
+  let has = Boolean(person.hat_profilbild);
+  let ver = Number(person.profilbild_version || 0);
+  if (!has && typeof currentUser === 'object' && currentUser && Number(currentUser.id) === id && currentUser.hat_profilbild) {
+    has = true;
+    ver = Number(currentUser.profilbild_version || 0);
+  }
+  if (!has && Array.isArray(typeof allMitarbeiter !== 'undefined' ? allMitarbeiter : null)) {
+    const m = allMitarbeiter.find(x => Number(x.id) === id);
+    if (m && m.hat_profilbild) {
+      has = true;
+      ver = Number(m.profilbild_version || 0);
+    }
+  }
+  if (!has) return null;
+  return `/api/mitarbeiter/${id}/profilbild?v=${ver}`;
+}
+
+function renderAvatarInnerHtml(person, fallbackInitials) {
+  const url = getAvatarUrlForPerson(person);
+  if (url) {
+    return `<img src="${escapeHtml(url)}" alt="" class="avatar-img" loading="lazy" />`;
+  }
+  return escapeHtml(fallbackInitials);
+}
+
 function renderAssigneeCheckboxRow({ employee, isChecked, subText = '', extraTagHtml = '', onChangeCode }) {
   const idNum = Number(employee.id);
+  const initials = getInitials(employee.vorname, employee.nachname);
+  const hasImg = Boolean(getAvatarUrlForPerson(employee));
   return `
     <label class="assignee-item ${isChecked ? 'is-checked' : ''}" data-emp-row="${idNum}">
       <input type="checkbox" class="assignee-check" value="${idNum}"
         ${isChecked ? 'checked' : ''}
         data-onchange="${onChangeCode}" />
-      <span class="emp-avatar ${isChecked ? 'is-selected' : ''}">${escapeHtml(getInitials(employee.vorname, employee.nachname))}</span>
+      <span class="emp-avatar ${isChecked ? 'is-selected' : ''} ${hasImg ? 'has-img' : ''}">${renderAvatarInnerHtml(employee, initials)}</span>
       <span class="emp-row-text">
         <span class="emp-row-name">${escapeHtml(employee.vorname)} ${escapeHtml(employee.nachname)}</span>
         ${subText ? `<span class="emp-row-sub">${escapeHtml(subText)}</span>` : ''}

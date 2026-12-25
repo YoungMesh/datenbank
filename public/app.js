@@ -1482,6 +1482,7 @@ async function enterPortal(user) {
   document.getElementById('currentUserMeta').textContent = `${rolleLabel}${user.abteilung ? ' · ' + user.abteilung : ''}`;
   const avEl = document.getElementById('sidebarUserAvatar');
   if (avEl) avEl.textContent = getInitials(user.vorname, user.nachname, `${user.vorname} ${user.nachname}`);
+  if (typeof syncSidebarUserAvatar === 'function') syncSidebarUserAvatar();
   if (typeof initSidebarState === 'function') initSidebarState();
 
   const assigneeWrap = document.getElementById('assigneeWrapper');

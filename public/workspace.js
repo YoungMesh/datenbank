@@ -487,7 +487,7 @@ function renderEmployeesDirectory() {
     return `
       <div class="employee-profile-card">
         <div class="employee-profile-top">
-          <span class="emp-avatar ${isSelf ? 'is-selected' : ''}">${escapeHtml(initials)}</span>
+          <span class="emp-avatar ${isSelf ? 'is-selected' : ''} ${getAvatarUrlForPerson(m) ? 'has-img' : ''}">${renderAvatarInnerHtml(m, initials)}</span>
           <div class="min-w-0 flex-1">
             <div class="employee-profile-name">${escapeHtml(m.vorname)} ${escapeHtml(m.nachname)}${isSelf ? ' (Du)' : ''}</div>
             <div class="employee-profile-sub">${escapeHtml(m.abteilung || roleLabel)}</div>
@@ -507,18 +507,110 @@ function renderEmployeesDirectory() {
   }).join('');
 }
 
+function syncSidebarUserAvatar() {
+  const avEl = document.getElementById('sidebarUserAvatar');
+  if (!avEl || !currentUser) return;
+  const initials = getInitials(currentUser.vorname, currentUser.nachname, `${currentUser.vorname} ${currentUser.nachname}`);
+  const hasImg = Boolean(getAvatarUrlForPerson(currentUser));
+  avEl.classList.toggle('has-img', hasImg);
+  avEl.innerHTML = renderAvatarInnerHtml(currentUser, initials);
+}
+
+function triggerAvatarPicker() {
+  const inp = document.getElementById('avatarFileInput');
+  if (inp) inp.click();
+}
+
+async function handleAvatarFileSelected(inputEl) {
+  const file = inputEl?.files?.[0];
+  if (inputEl) inputEl.value = '';
+  if (!file || !currentUser) return;
+  if (file.size > 5 * 1024 * 1024) {
+    showToast('Das Bild darf maximal 5 MB groß sein.', true);
+    return;
+  }
+  const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+  if (!allowed.includes(file.type)) {
+    showToast('Nur JPG, PNG, WebP oder GIF Bilder sind erlaubt.', true);
+    return;
+  }
+  try {
+    const fd = new FormData();
+    fd.append('bild', file, file.name);
+    const headers = {};
+    const token = getToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const res = await fetch('/api/profilbild', { method: 'POST', headers, body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Profilbild konnte nicht hochgeladen werden');
+
+    currentUser.hat_profilbild = true;
+    currentUser.profilbild_version = Number(data.profilbild_version || 1);
+    sessionStorage.setItem('becker_user', JSON.stringify(currentUser));
+
+    const selfEntry = allMitarbeiter.find(m => Number(m.id) === Number(currentUser.id));
+    if (selfEntry) {
+      selfEntry.hat_profilbild = true;
+      selfEntry.profilbild_version = currentUser.profilbild_version;
+    }
+
+    syncSidebarUserAvatar();
+    renderSettingsView();
+    if (activeView === 'employees') renderEmployeesDirectory();
+    showToast('Profilbild aktualisiert.');
+  } catch (err) {
+    showToast(err.message || 'Upload fehlgeschlagen.', true);
+  }
+}
+
+async function removeUserAvatar() {
+  if (!currentUser || !currentUser.hat_profilbild) return;
+  try {
+    const data = await apiFetch('/api/profilbild', { method: 'DELETE' });
+    currentUser.hat_profilbild = false;
+    currentUser.profilbild_version = Number(data.profilbild_version || 0);
+    sessionStorage.setItem('becker_user', JSON.stringify(currentUser));
+
+    const selfEntry = allMitarbeiter.find(m => Number(m.id) === Number(currentUser.id));
+    if (selfEntry) {
+      selfEntry.hat_profilbild = false;
+      selfEntry.profilbild_version = currentUser.profilbild_version;
+    }
+
+    syncSidebarUserAvatar();
+    renderSettingsView();
+    if (activeView === 'employees') renderEmployeesDirectory();
+    showToast('Profilbild entfernt.');
+  } catch (err) {
+    showToast(err.message || 'Entfernen fehlgeschlagen.', true);
+  }
+}
+
 function renderSettingsView() {
   const root = document.getElementById('settingsView');
   if (!root || !currentUser) return;
   const roleLabel = currentUser.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in';
   const collapsed = Boolean(document.getElementById('appShell')?.classList.contains('sidebar-collapsed'));
+  const initials = getInitials(currentUser.vorname, currentUser.nachname, `${currentUser.vorname} ${currentUser.nachname}`);
+  const hasImg = Boolean(getAvatarUrlForPerson(currentUser));
 
   root.innerHTML = `
     <div class="settings-grid">
       <div class="settings-card">
         <div>
           <h3 class="settings-card-title">Mein Profil</h3>
-          <p class="settings-card-sub">Angemeldetes Benutzerkonto</p>
+          <p class="settings-card-sub">Profilbild und angemeldetes Benutzerkonto</p>
+        </div>
+        <div class="settings-avatar-row">
+          <span id="settingsAvatarPreview" class="settings-avatar-lg ${hasImg ? 'has-img' : ''}">${renderAvatarInnerHtml(currentUser, initials)}</span>
+          <div class="settings-avatar-actions">
+            <input id="avatarFileInput" type="file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden" data-onchange="handleAvatarFileSelected(this)" />
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="ds-btn-primary" data-onclick="triggerAvatarPicker()">Profilbild hochladen</button>
+              ${hasImg ? '<button type="button" class="ds-btn-ghost" style="color:var(--ds-danger);" data-onclick="removeUserAvatar()">Entfernen</button>' : ''}
+            </div>
+            <div class="settings-row-desc">JPG, PNG, WebP oder GIF · max. 5 MB</div>
+          </div>
         </div>
         <dl class="settings-kv">
           <dt>Name</dt>
