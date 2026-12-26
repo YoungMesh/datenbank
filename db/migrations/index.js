@@ -3,7 +3,8 @@ const migrations = [
   require('./002_schichtberichte'),
   require('./003_maschinen'),
   require('./004_material'),
-  require('./005_benachrichtigungen_und_qm_plus')
+  require('./005_benachrichtigungen_und_qm_plus'),
+  require('./006_welle_a_erweiterungen')
 ];
 
 async function runMigrations(pool) {

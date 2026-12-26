@@ -13,7 +13,10 @@
   let matList = [];
   let matDetail = null;
   let matCreateOpen = false;
+  let matEditOpen = false;
   let matAnsicht = 'alle';
+  let matAbteilungId = 'alle';
+  let matProjektId = 'alle';
   let matSuche = '';
   let matLoading = false;
   let matError = '';
@@ -56,6 +59,8 @@
     try {
       const qs = new URLSearchParams();
       if (matAnsicht) qs.set('ansicht', matAnsicht);
+      if (matAbteilungId && matAbteilungId !== 'alle') qs.set('abteilung_id', matAbteilungId);
+      if (matProjektId && matProjektId !== 'alle') qs.set('projekt_id', matProjektId);
       if (matSuche.trim()) qs.set('suche', matSuche.trim());
       const rows = await apiFetch(`/api/material/anforderungen?${qs.toString()}`);
       matList = Array.isArray(rows) ? rows : [];
@@ -72,6 +77,53 @@
   function setMaterialFilter(ansicht) {
     matAnsicht = ansicht || 'alle';
     loadMaterialData({ silent: true });
+  }
+
+  function onMaterialDeptFilter(val) {
+    matAbteilungId = val || 'alle';
+    loadMaterialData({ silent: true });
+  }
+
+  function onMaterialProjFilter(val) {
+    matProjektId = val || 'alle';
+    loadMaterialData({ silent: true });
+  }
+
+  function toggleMaterialEdit(open) {
+    matEditOpen = typeof open === 'boolean' ? open : !matEditOpen;
+    renderMaterialView();
+  }
+
+  async function submitMaterialEdit(id, event) {
+    if (event) event.preventDefault();
+    const form = event?.target;
+    if (!form) return;
+    const rows = Array.from(form.querySelectorAll('.mat-pos-row')).map(r => ({
+      bezeichnung: r.querySelector('[name="pos_bez"]').value.trim(),
+      artikelnummer: r.querySelector('[name="pos_artnr"]').value.trim(),
+      menge: Number(r.querySelector('[name="pos_menge"]').value),
+      einheit: r.querySelector('[name="pos_einheit"]').value.trim() || 'Stück',
+      einzelpreis_geschaetzt: r.querySelector('[name="pos_preis"]').value
+    }));
+    try {
+      await apiFetch(`/api/material/anforderungen/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          titel: form.titel.value.trim(),
+          begruendung: form.begruendung.value.trim(),
+          benoetigt_bis: form.benoetigt_bis.value || null,
+          prioritaet: form.prioritaet.value,
+          lieferant_vorschlag: form.lieferant_vorschlag.value.trim(),
+          projekt_id: form.projekt_id?.value || null,
+          positionen: rows
+        })
+      });
+      matEditOpen = false;
+      showToast('Änderungen gespeichert.');
+      await Promise.all([loadMaterialData({ silent: true }), openMaterialDetail(id)]);
+    } catch (err) {
+      showToast(err.message || 'Speichern fehlgeschlagen', true);
+    }
   }
 
   function onMaterialSearch(val) {
@@ -136,6 +188,7 @@
 
   async function openMaterialDetail(id) {
     matCreateOpen = false;
+    matEditOpen = false;
     try {
       matDetail = await apiFetch(`/api/material/anforderungen/${Number(id)}`);
       renderMaterialView();
@@ -146,6 +199,7 @@
 
   function closeMaterialDetail() {
     matDetail = null;
+    matEditOpen = false;
     renderMaterialView();
   }
 
@@ -262,10 +316,56 @@
             <p class="ops-card-sub">Von ${escapeHtml(a.ersteller_name)} · ${escapeHtml(a.abteilung_name || '–')} · Benötigt bis: ${fmtDate(a.benoetigt_bis)}${a.lieferant_vorschlag ? ` · Lieferant: ${escapeHtml(a.lieferant_vorschlag)}` : ''}</p>
           </div>
           <div class="ops-header-actions">
+            ${((a.status === 'entwurf' || a.status === 'abgelehnt') || (isBoss && (a.status === 'eingereicht' || a.status === 'in_pruefung'))) ? `<button type="button" data-onclick="toggleMaterialEdit(true)" class="ds-btn-ghost">✎ Bearbeiten</button>` : ''}
             ${isBoss && !a.aufgabe_id ? `<button type="button" data-onclick="createTaskFromMaterial(${Number(a.id)})" class="ds-btn-ghost">→ Beschaffungsaufgabe</button>` : ''}
             <button type="button" data-onclick="closeMaterialDetail()" class="ds-btn-ghost">← Übersicht</button>
           </div>
         </div>
+        ${matEditOpen ? `
+          <form class="ops-section" data-onsubmit="submitMaterialEdit(${Number(a.id)}, event)">
+            <h4 class="ops-section-title">Anforderung bearbeiten</h4>
+            <div class="ops-form-grid">
+              <label class="ops-field ops-field--full"><span>Titel *</span><input name="titel" required maxlength="200" value="${escapeHtml(a.titel)}" /></label>
+              <label class="ops-field"><span>Benötigt bis</span><input name="benoetigt_bis" type="date" value="${a.benoetigt_bis ? String(a.benoetigt_bis).slice(0, 10) : ''}" /></label>
+              <label class="ops-field"><span>Priorität</span>
+                <select name="prioritaet">
+                  <option value="niedrig" ${a.prioritaet === 'niedrig' ? 'selected' : ''}>Niedrig</option>
+                  <option value="mittel" ${a.prioritaet === 'mittel' ? 'selected' : ''}>Mittel</option>
+                  <option value="hoch" ${a.prioritaet === 'hoch' ? 'selected' : ''}>Hoch</option>
+                </select>
+              </label>
+              <label class="ops-field"><span>Projekt (optional)</span>
+                <select name="projekt_id">
+                  <option value="">Kein Projekt</option>
+                  ${(Array.isArray(projects) ? projects : []).map(p => `<option value="${Number(p.id)}" ${Number(a.projekt_id) === Number(p.id) ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+                </select>
+              </label>
+              <label class="ops-field"><span>Lieferantenvorschlag</span><input name="lieferant_vorschlag" maxlength="160" value="${escapeHtml(a.lieferant_vorschlag || '')}" /></label>
+              <label class="ops-field ops-field--full"><span>Begründung</span><textarea name="begruendung" rows="2">${escapeHtml(a.begruendung || '')}</textarea></label>
+            </div>
+            <div class="ops-section">
+              <div class="ops-section-head">
+                <h4 class="ops-section-title">Positionen</h4>
+                <button type="button" data-onclick="addMaterialPosRow()" class="ds-btn-ghost">+ Position</button>
+              </div>
+              <div id="matPosList" class="ops-list">
+                ${pos.map(p => `
+                  <div class="ops-inline-form mat-pos-row">
+                    <input name="pos_bez" type="text" required value="${escapeHtml(p.bezeichnung)}" placeholder="Artikelbezeichnung *" />
+                    <input name="pos_artnr" type="text" value="${escapeHtml(p.artikelnummer || '')}" placeholder="Art.-Nr." style="max-width:120px;" />
+                    <input name="pos_menge" type="number" step="0.01" min="0.01" required value="${Number(p.menge)}" style="width:90px;" />
+                    <input name="pos_einheit" type="text" value="${escapeHtml(p.einheit)}" style="width:90px;" />
+                    <input name="pos_preis" type="number" step="0.01" min="0" value="${p.einzelpreis_geschaetzt !== null && p.einzelpreis_geschaetzt !== undefined ? Number(p.einzelpreis_geschaetzt) : ''}" placeholder="EUR/Einh." style="width:105px;" />
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+            <div class="ops-form-actions">
+              <button type="button" data-onclick="toggleMaterialEdit(false)" class="ds-btn-ghost">Abbrechen</button>
+              <button type="submit" class="cal-primary-btn">Änderungen speichern</button>
+            </div>
+          </form>
+        ` : ''}
         ${a.begruendung ? `<div class="ops-desc">${escapeHtml(a.begruendung).replace(/\n/g, '<br/>')}</div>` : ''}
         ${actions.length > 0 ? `
           <div class="ops-status-bar">
@@ -305,6 +405,10 @@
     if (matDetail) { root.innerHTML = renderDetailHtml(); return; }
 
     const isBoss = currentUser?.rolle === 'vorgesetzter';
+    const abtOpts = (Array.isArray(allAbteilungen) ? allAbteilungen : [])
+      .map(a => `<option value="${Number(a.id)}" ${String(matAbteilungId) === String(a.id) ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
+    const projOpts = (Array.isArray(projects) ? projects : [])
+      .map(p => `<option value="${Number(p.id)}" ${String(matProjektId) === String(p.id) ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('');
     root.innerHTML = `
       <div class="ops-header-row">
         <div>
@@ -324,6 +428,8 @@
           ${isBoss ? `<button type="button" class="filter-pill ${matAnsicht === 'genehmigungen' ? 'active' : ''}" data-onclick="setMaterialFilter('genehmigungen')">Offene Genehmigungen</button>` : ''}
           ${isBoss ? `<button type="button" class="filter-pill ${matAnsicht === 'bestellt' ? 'active' : ''}" data-onclick="setMaterialFilter('bestellt')">Bestellt</button>` : ''}
           <button type="button" class="filter-pill ${matAnsicht === 'abgeschlossen' ? 'active' : ''}" data-onclick="setMaterialFilter('abgeschlossen')">Abgeschlossen</button>
+          ${isBoss ? `<select class="ops-select-sm" data-onchange="onMaterialDeptFilter(this.value)"><option value="alle">Alle Abteilungen</option>${abtOpts}</select>` : ''}
+          ${projOpts ? `<select class="ops-select-sm" data-onchange="onMaterialProjFilter(this.value)"><option value="alle">Alle Projekte</option>${projOpts}</select>` : ''}
           <input type="search" class="ops-search" placeholder="Suche nach Nummer, Titel, Lieferant…" value="${escapeHtml(matSuche)}" data-oninput="onMaterialSearch(this.value)" />
         </div>
         ${matError ? `<div class="ops-error">${escapeHtml(matError)}</div>` : ''}
@@ -354,6 +460,10 @@
   window.loadMaterialData = loadMaterialData;
   window.renderMaterialView = renderMaterialView;
   window.setMaterialFilter = setMaterialFilter;
+  window.onMaterialDeptFilter = onMaterialDeptFilter;
+  window.onMaterialProjFilter = onMaterialProjFilter;
+  window.toggleMaterialEdit = toggleMaterialEdit;
+  window.submitMaterialEdit = submitMaterialEdit;
   window.onMaterialSearch = onMaterialSearch;
   window.toggleMaterialCreate = toggleMaterialCreate;
   window.addMaterialPosRow = addMaterialPosRow;

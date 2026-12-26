@@ -1,5 +1,5 @@
 (() => {
-  const SCHICHT_LABELS = { frueh: 'Frühschicht', spaet: 'Spätschicht', nacht: 'Nachtschicht' };
+  const SCHICHT_LABELS = { frueh: 'Frühschicht', spaet: 'Spätschicht', nacht: 'Nachtschicht', tag: 'Tagesbericht' };
   const AMPEL_LABELS = { ok: 'Normalbetrieb', hinweis: 'Hinweis', problem: 'Problem / Störung' };
   const KAT_LABELS = {
     information: 'Information',
@@ -134,6 +134,18 @@
     }
   }
 
+  function getAuthHeader() {
+    const token = typeof getToken === 'function' ? getToken() : sessionStorage.getItem('becker_jwt');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
   async function submitSbEntry(berichtId, event) {
     if (event) event.preventDefault();
     const form = event?.target;
@@ -141,7 +153,9 @@
     const payload = {
       kategorie: form.kategorie.value,
       text: form.text.value.trim(),
-      top_prioritaet: Boolean(form.top_prioritaet?.checked)
+      top_prioritaet: Boolean(form.top_prioritaet?.checked),
+      qm_fall_id: form.qm_fall_id?.value || null,
+      maschine_id: form.maschine_id?.value || null
     };
     if (!payload.text) return;
     try {
@@ -149,6 +163,46 @@
       await Promise.all([loadSchichtberichte({ silent: true }), openSbDetail(berichtId)]);
     } catch (err) {
       showToast(err.message || 'Eintrag fehlgeschlagen', true);
+    }
+  }
+
+  async function uploadSbFile(berichtId, inputEl) {
+    const file = inputEl?.files?.[0];
+    if (!file) return;
+    const fd = new FormData();
+    fd.append('datei', file);
+    try {
+      const res = await fetch(`/api/schichtberichte/${berichtId}/dateien`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: fd
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Upload fehlgeschlagen');
+      showToast(`Datei „${data.dateiname}“ angehängt.`);
+      await openSbDetail(berichtId);
+    } catch (err) {
+      showToast(err.message || 'Upload fehlgeschlagen', true);
+    } finally {
+      if (inputEl) inputEl.value = '';
+    }
+  }
+
+  async function downloadSbFile(dateiId, dateiname) {
+    try {
+      const res = await fetch(`/api/schichtberichte/dateien/${dateiId}/download`, { headers: getAuthHeader() });
+      if (!res.ok) throw new Error('Download fehlgeschlagen');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = dateiname || 'datei';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      showToast(err.message || 'Download fehlgeschlagen', true);
     }
   }
 
@@ -217,6 +271,7 @@
                 <option value="frueh">Frühschicht</option>
                 <option value="spaet">Spätschicht</option>
                 <option value="nacht">Nachtschicht</option>
+                <option value="tag">Tagesbericht (ohne Schicht)</option>
               </select>
             </label>
             <label class="ops-field"><span>Schichtstatus (Ampel) *</span>
@@ -341,6 +396,27 @@
         </div>
 
         <div class="ops-section">
+          <div class="ops-section-head">
+            <h4 class="ops-section-title">Bilder &amp; Dokumente (${Array.isArray(sbDetail.dateien) ? sbDetail.dateien.length : 0})</h4>
+            <label class="ds-btn-ghost ops-no-print" style="cursor:pointer;">
+              + Datei anhängen
+              <input type="file" style="display:none;" data-onchange="uploadSbFile(${Number(b.id)}, this)" />
+            </label>
+          </div>
+          <div class="ops-list">
+            ${(!Array.isArray(sbDetail.dateien) || sbDetail.dateien.length === 0) ? '<div class="ops-empty-sm">Keine Dateien angehängt.</div>' : sbDetail.dateien.map(d => `
+              <div class="ops-list-item">
+                <div>
+                  <div class="ops-item-title">${escapeHtml(d.dateiname)}</div>
+                  <div class="ops-item-meta">${formatBytes(d.groesse_bytes)} · ${escapeHtml(d.hochgeladen_von_name || '–')}</div>
+                </div>
+                <button type="button" data-onclick="downloadSbFile(${Number(d.id)}, '${escapeHtml(d.dateiname).replace(/'/g, '')}')" class="ds-btn-ghost ops-no-print">↓ Download</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="ops-section">
           <h4 class="ops-section-title">Quittierung durch Folgeschicht (${best.length})</h4>
           <div class="ops-inline-form ops-no-print" style="margin-bottom:10px;">
             <input id="sbConfirmComment" type="text" maxlength="1000" placeholder="Optionaler Kommentar oder Rückfrage…" />
@@ -406,6 +482,7 @@
             <option value="frueh" ${sbFilters.schicht === 'frueh' ? 'selected' : ''}>Früh</option>
             <option value="spaet" ${sbFilters.schicht === 'spaet' ? 'selected' : ''}>Spät</option>
             <option value="nacht" ${sbFilters.schicht === 'nacht' ? 'selected' : ''}>Nacht</option>
+            <option value="tag" ${sbFilters.schicht === 'tag' ? 'selected' : ''}>Tagesbericht</option>
           </select>
           ${currentUser?.rolle === 'vorgesetzter' ? `<select class="ops-select-sm" data-onchange="onSbFilterChange('abteilung_id', this.value)"><option value="alle">Alle Abteilungen</option>${abtOpts}</select>` : ''}
         </div>
@@ -448,4 +525,6 @@
   window.createTaskFromSbEntry = createTaskFromSbEntry;
   window.confirmSbHandover = confirmSbHandover;
   window.printCurrentOpsView = printCurrentOpsView;
+  window.uploadSbFile = uploadSbFile;
+  window.downloadSbFile = downloadSbFile;
 })();
