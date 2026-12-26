@@ -985,14 +985,28 @@ function renderProjectChatMessages({ scrollToBottom = false } = {}) {
       </div>
     `).join('') : '';
 
+    const senderPerson = {
+      id: m.sender_id,
+      hat_profilbild: Boolean(m.sender_hat_profilbild),
+      profilbild_version: Number(m.sender_profilbild_version || 0)
+    };
+    const senderInitials = getInitials('', '', m.sender_name);
+    const hasImg = typeof getAvatarUrlForPerson === 'function' && Boolean(getAvatarUrlForPerson(senderPerson));
+    const avatarHtml = typeof renderAvatarInnerHtml === 'function'
+      ? renderAvatarInnerHtml(senderPerson, senderInitials)
+      : escapeHtml(senderInitials);
+
     return `
-      <div class="task-chat-msg ${isMine ? 'is-mine' : 'is-other'}">
-        <div class="task-chat-meta">
-          <span class="task-chat-sender">${isMine ? 'Du' : escapeHtml(m.sender_name)}${roleLabel}</span>
-          <span class="task-chat-time">${formatDateTime(m.erstellt_am)}</span>
+      <div class="task-chat-msg-row ${isMine ? 'is-mine' : 'is-other'}">
+        <span class="emp-avatar task-chat-avatar ${isMine ? 'is-selected' : ''} ${hasImg ? 'has-img' : ''}" aria-hidden="true">${avatarHtml}</span>
+        <div class="task-chat-msg ${isMine ? 'is-mine' : 'is-other'}">
+          <div class="task-chat-meta">
+            <span class="task-chat-sender">${isMine ? 'Du' : escapeHtml(m.sender_name)}${roleLabel}</span>
+            <span class="task-chat-time">${formatDateTime(m.erstellt_am)}</span>
+          </div>
+          ${m.text ? `<div class="task-chat-bubble">${escapeHtml(m.text)}</div>` : ''}
+          ${filesHtml}
         </div>
-        ${m.text ? `<div class="task-chat-bubble">${escapeHtml(m.text)}</div>` : ''}
-        ${filesHtml}
       </div>
     `;
   }).join('');

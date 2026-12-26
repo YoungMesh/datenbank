@@ -209,9 +209,15 @@ function renderDirectConversationsList() {
       ? `${isLastMine ? 'Du: ' : ''}${rawPreview}`
       : [c.abteilung || '', c.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in'].filter(Boolean).join(' · ');
 
+    const initials = getInitials(c.vorname, c.nachname, c.name);
+    const hasImg = typeof getAvatarUrlForPerson === 'function' && Boolean(getAvatarUrlForPerson(c));
+    const avatarHtml = typeof renderAvatarInnerHtml === 'function'
+      ? renderAvatarInnerHtml(c, initials)
+      : escapeHtml(initials);
+
     return `
       <button type="button" data-onclick="selectDirectChatPartner(${pid})" class="dm-conv-item ${active ? 'active' : ''}">
-        <span class="emp-avatar ${active ? 'is-selected' : ''}">${escapeHtml(getInitials(c.vorname, c.nachname, c.name))}</span>
+        <span class="emp-avatar ${active ? 'is-selected' : ''} ${hasImg ? 'has-img' : ''}">${avatarHtml}</span>
         <span class="dm-conv-body">
           <span class="dm-conv-top">
             <span class="dm-conv-name truncate">${escapeHtml(c.name)}</span>
@@ -294,7 +300,14 @@ function renderDmPartnerHeader(partner) {
   const av = document.getElementById('dmPartnerAvatar');
   const name = document.getElementById('dmPartnerName');
   const meta = document.getElementById('dmPartnerMeta');
-  if (av) av.textContent = getInitials(partner.vorname, partner.nachname, partner.name);
+  if (av) {
+    const initials = getInitials(partner.vorname, partner.nachname, partner.name);
+    const hasImg = typeof getAvatarUrlForPerson === 'function' && Boolean(getAvatarUrlForPerson(partner));
+    av.classList.toggle('has-img', hasImg);
+    av.innerHTML = typeof renderAvatarInnerHtml === 'function'
+      ? renderAvatarInnerHtml(partner, initials)
+      : escapeHtml(initials);
+  }
   if (name) name.textContent = partner.name || `${partner.vorname || ''} ${partner.nachname || ''}`.trim();
   const roleLabel = partner.rolle === 'vorgesetzter' ? 'Vorgesetzte/r' : 'Mitarbeiter/in';
   if (meta) meta.textContent = `${roleLabel}${partner.abteilung ? ' · ' + partner.abteilung : ''}`;
@@ -369,14 +382,30 @@ function renderDirectMessagesList({ scrollToBottom = false } = {}) {
       </div>
     `).join('') : '';
 
+    const senderPerson = {
+      id: m.sender_id,
+      hat_profilbild: Boolean(m.sender_hat_profilbild ?? (isMine ? currentUser.hat_profilbild : activeDmPartner?.hat_profilbild)),
+      profilbild_version: Number(m.sender_profilbild_version ?? (isMine ? currentUser.profilbild_version : activeDmPartner?.profilbild_version) ?? 0)
+    };
+    const senderInitials = isMine
+      ? getInitials(currentUser.vorname, currentUser.nachname, currentUser.name)
+      : getInitials(activeDmPartner?.vorname, activeDmPartner?.nachname, m.sender_name);
+    const hasImg = typeof getAvatarUrlForPerson === 'function' && Boolean(getAvatarUrlForPerson(senderPerson));
+    const avatarHtml = typeof renderAvatarInnerHtml === 'function'
+      ? renderAvatarInnerHtml(senderPerson, senderInitials)
+      : escapeHtml(senderInitials);
+
     return `
-      <div class="task-chat-msg ${isMine ? 'is-mine' : 'is-other'}">
-        <div class="task-chat-meta">
-          <span class="task-chat-sender">${isMine ? 'Du' : escapeHtml(m.sender_name)}</span>
-          <span class="task-chat-time">${formatDateTime(m.erstellt_am)}</span>
+      <div class="task-chat-msg-row ${isMine ? 'is-mine' : 'is-other'}">
+        <span class="emp-avatar task-chat-avatar ${isMine ? 'is-selected' : ''} ${hasImg ? 'has-img' : ''}" aria-hidden="true">${avatarHtml}</span>
+        <div class="task-chat-msg ${isMine ? 'is-mine' : 'is-other'}">
+          <div class="task-chat-meta">
+            <span class="task-chat-sender">${isMine ? 'Du' : escapeHtml(m.sender_name)}</span>
+            <span class="task-chat-time">${formatDateTime(m.erstellt_am)}</span>
+          </div>
+          ${m.text ? `<div class="task-chat-bubble">${escapeHtml(m.text)}</div>` : ''}
+          ${filesHtml}
         </div>
-        ${m.text ? `<div class="task-chat-bubble">${escapeHtml(m.text)}</div>` : ''}
-        ${filesHtml}
       </div>
     `;
   }).join('');

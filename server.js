@@ -2846,6 +2846,8 @@ app.get('/api/aufgaben/:id/nachrichten', authMiddleware, async (req, res) => {
               n.sender_id,
               (m.vorname || ' ' || m.nachname) AS sender_name,
               m.rolle AS sender_rolle,
+              COALESCE(m.profilbild_version, 0)::int AS sender_profilbild_version,
+              (m.profilbild_daten IS NOT NULL) AS sender_hat_profilbild,
               n.text,
               n.erstellt_am
        FROM aufgaben_nachrichten n
@@ -3278,6 +3280,8 @@ app.get('/api/projekte/:id/nachrichten', authMiddleware, async (req, res) => {
                 n.sender_id,
                 (m.vorname || ' ' || m.nachname) AS sender_name,
                 m.rolle AS sender_rolle,
+                COALESCE(m.profilbild_version, 0)::int AS sender_profilbild_version,
+                (m.profilbild_daten IS NOT NULL) AS sender_hat_profilbild,
                 n.text,
                 n.erstellt_am
          FROM projekt_nachrichten n
@@ -3814,6 +3818,8 @@ app.get('/api/direkt-chats', authMiddleware, async (req, res) => {
               (m.vorname || ' ' || m.nachname) AS name,
               m.rolle,
               a.name AS abteilung,
+              COALESCE(m.profilbild_version, 0)::int AS profilbild_version,
+              (m.profilbild_daten IS NOT NULL) AS hat_profilbild,
               lm.id AS letzte_id,
               lm.text AS letzte_nachricht,
               lm.sender_id AS letzte_sender_id,
@@ -3858,6 +3864,8 @@ app.get('/api/direkt-chats', authMiddleware, async (req, res) => {
       name: r.name,
       rolle: r.rolle,
       abteilung: r.abteilung || '',
+      hat_profilbild: Boolean(r.hat_profilbild),
+      profilbild_version: Number(r.profilbild_version || 0),
       letzte_id: r.letzte_id ? Number(r.letzte_id) : null,
       letzte_nachricht: r.letzte_nachricht || null,
       letzte_dateiname: r.letzte_dateiname || null,
@@ -3879,7 +3887,9 @@ app.get('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, async (req, 
   }
   try {
     const partnerRes = await pool.query(
-      `SELECT m.id, m.vorname, m.nachname, (m.vorname || ' ' || m.nachname) AS name, m.rolle, a.name AS abteilung
+      `SELECT m.id, m.vorname, m.nachname, (m.vorname || ' ' || m.nachname) AS name, m.rolle, a.name AS abteilung,
+              COALESCE(m.profilbild_version, 0)::int AS profilbild_version,
+              (m.profilbild_daten IS NOT NULL) AS hat_profilbild
        FROM mitarbeiter m
        LEFT JOIN abteilungen a ON a.id = m.abteilung_id
        WHERE m.id = $1 AND m.aktiv = TRUE AND m.freigegeben = TRUE`,
@@ -3895,6 +3905,8 @@ app.get('/api/direkt-chats/:partnerId/nachrichten', authMiddleware, async (req, 
               n.empfaenger_id,
               (m.vorname || ' ' || m.nachname) AS sender_name,
               m.rolle AS sender_rolle,
+              COALESCE(m.profilbild_version, 0)::int AS sender_profilbild_version,
+              (m.profilbild_daten IS NOT NULL) AS sender_hat_profilbild,
               n.text,
               n.erstellt_am
        FROM direkt_nachrichten n

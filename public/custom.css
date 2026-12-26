@@ -1545,10 +1545,36 @@ label {
   color: #b91c1c;
 }
 
+#appScreen .task-chat-msg-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 86%;
+}
+
+#appScreen .task-chat-msg-row.is-mine {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+#appScreen .task-chat-msg-row.is-other {
+  align-self: flex-start;
+}
+
+#appScreen .task-chat-avatar {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  font-size: 10.5px;
+  flex-shrink: 0;
+  margin-bottom: 2px;
+}
+
 #appScreen .task-chat-msg {
   display: flex;
   flex-direction: column;
-  max-width: 82%;
+  max-width: 100%;
+  min-width: 0;
   gap: 2px;
 }
 
