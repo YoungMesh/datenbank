@@ -1173,6 +1173,9 @@ function updateViewTabsUI() {
   const isProj = activeView === 'projects';
   const isMsg = activeView === 'messages';
   const isQm = activeView === 'qualitaet';
+  const isSchicht = activeView === 'schichtberichte';
+  const isMasch = activeView === 'maschinen';
+  const isMat = activeView === 'material';
   const isSettings = activeView === 'settings';
   const inOpenProj = isProj && typeof activeProjectId === 'number' && activeProjectId !== null;
   const projSub = inOpenProj ? activeProjectSubTab : null;
@@ -1184,6 +1187,9 @@ function updateViewTabsUI() {
   const projBtn = document.getElementById('tabViewProjects');
   const msgBtn = document.getElementById('tabViewMessages');
   const qmBtn = document.getElementById('tabViewQualitaet');
+  const sbBtn = document.getElementById('tabViewSchicht');
+  const maschBtn = document.getElementById('tabViewMaschinen');
+  const matBtn = document.getElementById('tabViewMaterial');
   const setBtn = document.getElementById('navViewSettings');
 
   dashBtn?.classList.toggle('active', isDash);
@@ -1204,6 +1210,12 @@ function updateViewTabsUI() {
   msgBtn?.setAttribute('aria-selected', String(isMsg));
   qmBtn?.classList.toggle('active', isQm);
   qmBtn?.setAttribute('aria-selected', String(isQm));
+  sbBtn?.classList.toggle('active', isSchicht);
+  sbBtn?.setAttribute('aria-selected', String(isSchicht));
+  maschBtn?.classList.toggle('active', isMasch);
+  maschBtn?.setAttribute('aria-selected', String(isMasch));
+  matBtn?.classList.toggle('active', isMat);
+  matBtn?.setAttribute('aria-selected', String(isMat));
   setBtn?.classList.toggle('active', isSettings);
   setBtn?.setAttribute('aria-selected', String(isSettings));
 
@@ -1217,6 +1229,9 @@ function updateViewTabsUI() {
 
   document.getElementById('dashboardView')?.classList.toggle('hidden', !isDash);
   document.getElementById('qmWorkspace')?.classList.toggle('hidden', !isQm);
+  document.getElementById('schichtWorkspace')?.classList.toggle('hidden', !isSchicht);
+  document.getElementById('maschinenWorkspace')?.classList.toggle('hidden', !isMasch);
+  document.getElementById('materialWorkspace')?.classList.toggle('hidden', !isMat);
   document.getElementById('settingsView')?.classList.toggle('hidden', !isSettings);
   document.getElementById('tasksWorkspace').classList.toggle('hidden', !showTasksWs);
   document.getElementById('calendarWorkspace').classList.toggle('hidden', !showCalWs);
@@ -1247,7 +1262,7 @@ function setActiveView(view) {
   const isBoss = currentUser.rolle === 'vorgesetzter';
   const prevView = activeView;
   if (view === 'employees' && !isBoss) return;
-  const allowedViews = new Set(['dashboard', 'mine', 'employees', 'calendar', 'projects', 'messages', 'qualitaet', 'settings']);
+  const allowedViews = new Set(['dashboard', 'mine', 'employees', 'calendar', 'projects', 'messages', 'qualitaet', 'schichtberichte', 'maschinen', 'material', 'settings']);
   activeView = allowedViews.has(view) ? view : 'dashboard';
   if (typeof closeMobileSidebar === 'function') closeMobileSidebar();
 
@@ -1279,10 +1294,17 @@ function setActiveView(view) {
   updateViewTabsUI();
   if (activeView === 'dashboard') {
     if (typeof renderDashboard === 'function') renderDashboard();
+    if (typeof loadDashboardBetrieb === 'function') loadDashboardBetrieb();
     if (typeof loadProjects === 'function') loadProjects({ silent: true });
     if (typeof loadDirectConversations === 'function') loadDirectConversations({ silent: true });
   } else if (activeView === 'qualitaet') {
     if (typeof loadQualitaetData === 'function') loadQualitaetData();
+  } else if (activeView === 'schichtberichte') {
+    if (typeof loadSchichtberichte === 'function') loadSchichtberichte();
+  } else if (activeView === 'maschinen') {
+    if (typeof loadMaschinenData === 'function') loadMaschinenData();
+  } else if (activeView === 'material') {
+    if (typeof loadMaterialData === 'function') loadMaterialData();
   } else if (activeView === 'settings') {
     if (typeof renderSettingsView === 'function') renderSettingsView();
   } else if (activeView === 'mine' || activeView === 'employees') {
@@ -1291,6 +1313,7 @@ function setActiveView(view) {
       renderEmployeesDirectory();
     }
   } else if (activeView === 'calendar') {
+    if (typeof loadCalendarMaintenance === 'function') loadCalendarMaintenance();
     renderCalendar();
   } else if (activeView === 'projects') {
     renderProjectsGrid();
@@ -1695,6 +1718,8 @@ async function enterPortal(user) {
   if (typeof refreshCommUnreadCounts === 'function') {
     refreshCommUnreadCounts({ allowSound: false });
   }
+  if (typeof refreshNotifications === 'function') refreshNotifications();
+  if (typeof loadDashboardBetrieb === 'function') loadDashboardBetrieb();
   startBackgroundPoll();
 }
 

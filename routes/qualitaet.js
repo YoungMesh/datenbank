@@ -6,6 +6,7 @@ const {
   storeFileChunks,
   streamFileChunks
 } = require('../services/fileService');
+const { notifyBosses, notifyUser } = require('../services/notificationService');
 
 const QM_KATEGORIEN = new Set([
   'produktionsfehler',
@@ -304,6 +305,25 @@ function createQualitaetRouter({
       );
       const fallId = inserted.rows[0].id;
       await logQmVerlauf(client, fallId, req.user.id, 'system', null, vorgangsnummer, `Qualitätsfall ${vorgangsnummer} erstellt.`);
+      await notifyBosses(client, {
+        typ: 'qm_neu',
+        titel: `Neuer QM-Fall ${vorgangsnummer} (${schweregrad})`,
+        nachricht: `${req.user.name}: ${titel}`,
+        zielTyp: 'qualitaet',
+        zielId: fallId,
+        dedupKey: `qm-neu-${fallId}`
+      }, { excludeUserId: req.user.id });
+      if (verantwortlichId && Number(verantwortlichId) !== Number(req.user.id)) {
+        await notifyUser(client, {
+          empfaengerId: verantwortlichId,
+          typ: 'qm_zuweisung',
+          titel: `QM-Fall zugewiesen: ${vorgangsnummer}`,
+          nachricht: titel,
+          zielTyp: 'qualitaet',
+          zielId: fallId,
+          dedupKey: `qm-asg-${fallId}-${verantwortlichId}`
+        });
+      }
       await client.query('COMMIT');
 
       const created = await loadCaseRow(fallId);
@@ -480,6 +500,18 @@ function createQualitaetRouter({
         }
         params.push(faellig);
         sets.push(`faellig_am = $${params.length}`);
+      }
+      if (req.body?.ursachenanalyse !== undefined) {
+        params.push(sanitizeRichHtml(req.body.ursachenanalyse));
+        sets.push(`ursachenanalyse = $${params.length}`);
+      }
+      if (typeof req.body?.wirksamkeitspruefung === 'string' && ['ausstehend', 'wirksam', 'unwirksam'].includes(req.body.wirksamkeitspruefung)) {
+        params.push(req.body.wirksamkeitspruefung);
+        sets.push(`wirksamkeitspruefung = $${params.length}`);
+      }
+      if (req.body?.wirksamkeit_kommentar !== undefined) {
+        params.push(stripHtmlToText(sanitizeRichHtml(req.body.wirksamkeit_kommentar)).trim().slice(0, 1000));
+        sets.push(`wirksamkeit_kommentar = $${params.length}`);
       }
 
       params.push(fallId);

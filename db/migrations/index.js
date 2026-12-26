@@ -1,5 +1,9 @@
 const migrations = [
-  require('./001_qualitaet')
+  require('./001_qualitaet'),
+  require('./002_schichtberichte'),
+  require('./003_maschinen'),
+  require('./004_material'),
+  require('./005_benachrichtigungen_und_qm_plus')
 ];
 
 async function runMigrations(pool) {

@@ -82,9 +82,13 @@ function updateTopbarMeta() {
     dashboard: ['Dashboard', 'Übersicht über Aufgaben, Termine und Projekte'],
     mine: ['Aufgaben', 'Alle zugewiesenen und eigenen Aufgaben'],
     employees: ['Mitarbeiter', 'Teamübersicht, Aufgaben, Projekte & Konto-Freigaben'],
-    calendar: ['Kalender', 'Wochen-, Zwei-Wochen- und Monatsansicht'],
+    calendar: ['Kalender', 'Wochen-, Zwei-Wochen- und Monatsansicht inkl. Wartungen'],
     projects: ['Projekte', 'Arbeitsbereiche, Dateien & Teamkommunikation'],
     messages: ['Nachrichten', 'Direkte 1:1-Chats mit Kolleginnen und Kollegen'],
+    qualitaet: ['Qualitätsmanagement', 'Fehlerberichte, 8D-Ursachenanalyse & Korrekturmaßnahmen'],
+    schichtberichte: ['Schichtberichte', 'Digitale Übergabe mit Fokus-Punkten & Quittierung'],
+    maschinen: ['Maschinen & Wartung', 'Anlagenverzeichnis, Intervalle, MTTR & Störungen'],
+    material: ['Materialanforderungen', 'Mehrpositionen-Anforderungen & Genehmigungsprozess'],
     settings: ['Einstellungen', 'Profil, Benachrichtigungen und Darstellung']
   };
 
@@ -398,7 +402,9 @@ function renderDashboard() {
         </div>
       </div>
     </div>
+    <div id="dashboardBetriebSection"></div>
   `;
+  if (typeof renderDashboardBetriebSection === 'function') renderDashboardBetriebSection();
 }
 
 function openTasksWithFilter(f) {

@@ -1925,4 +1925,126 @@ html, body {
   margin-bottom: 12px;
 }
 
+/* ── Zentrale Benachrichtigungsglocke ─────────────────── */
+.ops-notif-wrap {
+  position: relative;
+}
+.ops-notif-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 9px;
+}
+.ops-notif-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--ds-danger);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ops-notif-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(340px, 90vw);
+  max-height: 400px;
+  overflow-y: auto;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-md);
+  box-shadow: var(--ds-shadow-md);
+  z-index: 80;
+  padding: 10px;
+}
+.ops-notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 8px;
+  border-bottom: 1px solid var(--ds-border);
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+.ops-notif-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ops-notif-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+.ops-notif-item:hover {
+  background: var(--ds-surface-subtle);
+}
+.ops-notif-item.is-unread {
+  background: var(--ds-accent-soft);
+  border-color: rgba(0, 113, 227, 0.2);
+}
+
+/* ── Wartungstermine im bestehenden Kalender ──────────── */
+.cal-maint-row {
+  margin-bottom: 4px;
+  padding: 0 4px;
+}
+.cal-maint-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 0 2px;
+}
+.cal-maint-chip {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(180, 83, 9, 0.35);
+  background: var(--ds-warning-soft);
+  color: var(--ds-warning);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.cal-maint-chip.is-repair {
+  border-color: rgba(201, 48, 44, 0.35);
+  background: var(--ds-danger-soft);
+  color: var(--ds-danger);
+}
+
+/* ── Druck- / PDF-Export (Schichtbericht, 8D, Etikett) ── */
+@media print {
+  .app-sidebar,
+  .app-topbar,
+  .ops-no-print,
+  #sidebarBackdrop {
+    display: none !important;
+  }
+  .app-main-wrap {
+    margin-left: 0 !important;
+    padding: 0 !important;
+  }
+  .ops-card {
+    box-shadow: none !important;
+    border-color: #d2d2d7 !important;
+  }
+}
+
+
 
