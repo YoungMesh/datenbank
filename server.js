@@ -4405,6 +4405,46 @@ app.use('/api/qualitaet', createQualitaetRouter({
   logVerlauf
 }));
 
+const { createSchichtberichteRouter } = require('./routes/schichtberichte');
+app.use('/api/schichtberichte', createSchichtberichteRouter({
+  pool,
+  authMiddleware,
+  createRateLimiter,
+  sanitizeRichHtml,
+  stripHtmlToText,
+  logVerlauf
+}));
+
+const { createMaschinenRouter } = require('./routes/maschinen');
+app.use('/api/maschinen', createMaschinenRouter({
+  pool,
+  authMiddleware,
+  createRateLimiter,
+  sanitizeRichHtml,
+  stripHtmlToText,
+  sanitizeFilename,
+  sanitizeMimeType,
+  buildContentDisposition,
+  logVerlauf
+}));
+
+const { createMaterialRouter } = require('./routes/material');
+app.use('/api/material', createMaterialRouter({
+  pool,
+  authMiddleware,
+  createRateLimiter,
+  sanitizeRichHtml,
+  stripHtmlToText,
+  logVerlauf
+}));
+
+const { createBetriebRouter } = require('./routes/betrieb');
+app.use('/api/betrieb', createBetriebRouter({
+  pool,
+  authMiddleware,
+  createRateLimiter
+}));
+
 const PORT = process.env.PORT || 3000;
 initDatabase().then(() => {
   app.listen(PORT, () => {

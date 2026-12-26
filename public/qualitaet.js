@@ -412,27 +412,57 @@
               ${f.faellig_am ? `· Fällig ${formatDateDe(f.faellig_am)}` : ''}
             </p>
           </div>
-          <button type="button" data-onclick="closeQmDetail()" class="ds-btn-ghost">← Zur Übersicht</button>
+          <div class="ops-header-actions ops-no-print">
+            <button type="button" data-onclick="printCurrentOpsView()" class="ds-btn-ghost">⎙ 8D-Bericht drucken</button>
+            <button type="button" data-onclick="closeQmDetail()" class="ds-btn-ghost">← Zur Übersicht</button>
+          </div>
         </div>
 
         ${f.beschreibung ? `<div class="ops-desc">${escapeHtml(f.beschreibung).replace(/\n/g, '<br/>')}</div>` : ''}
         ${f.maschine_text ? `<div class="ops-meta-line"><strong>Maschine / Anlage:</strong> ${escapeHtml(f.maschine_text)}</div>` : ''}
 
         ${nextStates.length > 0 ? `
-          <div class="ops-status-bar">
+          <div class="ops-status-bar ops-no-print">
             <span class="ops-meta-label">Status wechseln:</span>
             ${nextStates.map(s => `<button type="button" data-onclick="changeQmStatus(${Number(f.id)}, '${s}')" class="ds-btn-ghost">${escapeHtml(QM_STATUS_LABELS[s] || s)}</button>`).join('')}
           </div>
         ` : ''}
 
         ${isBoss && f.status === 'zur_kontrolle' ? `
-          <div class="ops-field" style="margin-top:10px;">
+          <div class="ops-field ops-no-print" style="margin-top:10px;">
             <span>Abschlussdokumentation (optional beim Abschließen)</span>
             <textarea id="qmAbschlussDoku" rows="2" placeholder="Wirksamkeitsprüfung / Freigabehinweis…"></textarea>
           </div>
         ` : ''}
 
         ${f.abschluss_doku ? `<div class="ops-meta-line"><strong>Abschlussdokumentation:</strong> ${escapeHtml(f.abschluss_doku)}</div>` : ''}
+
+        <div class="ops-section">
+          <h4 class="ops-section-title">Ursachenanalyse (5-Why / 8D) &amp; Wirksamkeitsprüfung</h4>
+          <form class="ops-form" data-onsubmit="saveQmIsoDetails(${Number(f.id)}, event)">
+            <div class="ops-form-grid">
+              <label class="ops-field ops-field--full">
+                <span>Fehlerursache (5-Why / Ishikawa)</span>
+                <textarea name="ursachenanalyse" rows="2" placeholder="1. Warum ist der Fehler aufgetreten? …">${escapeHtml(f.ursachenanalyse || '')}</textarea>
+              </label>
+              <label class="ops-field">
+                <span>Wirksamkeitsprüfung</span>
+                <select name="wirksamkeitspruefung">
+                  <option value="ausstehend" ${(f.wirksamkeitspruefung || 'ausstehend') === 'ausstehend' ? 'selected' : ''}>Ausstehend</option>
+                  <option value="wirksam" ${f.wirksamkeitspruefung === 'wirksam' ? 'selected' : ''}>Wirksam bestätigt</option>
+                  <option value="unwirksam" ${f.wirksamkeitspruefung === 'unwirksam' ? 'selected' : ''}>Unwirksam (Nachbesserung)</option>
+                </select>
+              </label>
+              <label class="ops-field">
+                <span>Prüfkommentar</span>
+                <input name="wirksamkeit_kommentar" type="text" maxlength="1000" value="${escapeHtml(f.wirksamkeit_kommentar || '')}" placeholder="z. B. Nachprüfung nach 3 Chargen i. O." />
+              </label>
+            </div>
+            <div class="ops-form-actions ops-no-print" style="margin-top:8px;">
+              <button type="submit" class="ds-btn-ghost">ISO-9001 Angaben speichern</button>
+            </div>
+          </form>
+        </div>
 
         <div class="ops-section">
           <h4 class="ops-section-title">Korrekturmaßnahmen (${massnahmen.length})</h4>
@@ -614,7 +644,28 @@
     `;
   }
 
+  async function saveQmIsoDetails(fallId, event) {
+    if (event) event.preventDefault();
+    const form = event?.target;
+    if (!form) return;
+    try {
+      await apiFetch(`/api/qualitaet/faelle/${fallId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          ursachenanalyse: form.ursachenanalyse.value.trim(),
+          wirksamkeitspruefung: form.wirksamkeitspruefung.value,
+          wirksamkeit_kommentar: form.wirksamkeit_kommentar.value.trim()
+        })
+      });
+      showToast('ISO-9001 Angaben gespeichert.');
+      await openQmDetail(fallId);
+    } catch (err) {
+      showToast(err.message || 'Speichern fehlgeschlagen', true);
+    }
+  }
+
   window.loadQualitaetData = loadQualitaetData;
+  window.saveQmIsoDetails = saveQmIsoDetails;
   window.renderQualitaetView = renderQualitaetView;
   window.openQmDetail = openQmDetail;
   window.closeQmDetail = closeQmDetail;

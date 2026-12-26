@@ -592,11 +592,25 @@ function renderCalendar() {
       </div>
     `;
 
+    const maintItems = Array.isArray(window._calMaintenanceItems) ? window._calMaintenanceItems : [];
+    const maintHtml = days.map(d => {
+      const dk = toDateKey(d);
+      const dayMaint = maintItems.filter(w => w.status !== 'abgeschlossen' && w.geplant_am && String(w.geplant_am).slice(0, 10) === dk);
+      if (dayMaint.length === 0) return '<div></div>';
+      return `<div class="cal-maint-cell">${dayMaint.map(w => `
+        <button type="button" class="cal-maint-chip ${w.typ === 'reparatur' ? 'is-repair' : ''}" data-onclick="setActiveView('maschinen')" title="${escapeHtml(`${w.maschine_name}: ${w.titel}`)}">
+          ⚙ ${escapeHtml(w.kennnummer || w.maschine_name)}
+        </button>
+      `).join('')}</div>`;
+    }).join('');
+    const hasDayMaint = days.some(d => maintItems.some(w => w.status !== 'abgeschlossen' && w.geplant_am && String(w.geplant_am).slice(0, 10) === toDateKey(d)));
+
     return `
       <div class="cal-week-block">
         ${bgHtml}
         <div class="cal-week-content">
           ${dayNumsHtml}
+          ${hasDayMaint ? `<div class="cal-maint-row cal-grid-cols">${maintHtml}</div>` : ''}
           <div class="cal-lanes-wrap" style="${laneStyle}">${lanesHtml}</div>
           ${addRowHtml}
         </div>
@@ -606,6 +620,16 @@ function renderCalendar() {
 
   container.innerHTML = headerHtml + weeksHtml;
 }
+
+async function loadCalendarMaintenance() {
+  if (!currentUser) return;
+  try {
+    const items = await apiFetch('/api/maschinen/kalender');
+    window._calMaintenanceItems = Array.isArray(items) ? items : [];
+    if (typeof activeView !== 'undefined' && activeView === 'calendar') renderCalendar();
+  } catch (_) {}
+}
+window.loadCalendarMaintenance = loadCalendarMaintenance;
 
 function openCalDetailModal(taskId) {
   closeCalNoDatePopover();
