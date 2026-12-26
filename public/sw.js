@@ -1,4 +1,4 @@
-const CACHE_NAME = 'becker-portal-shell-v1';
+const CACHE_NAME = 'becker-portal-shell-v2';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -13,6 +13,7 @@ const APP_SHELL = [
   '/projekte.js',
   '/chat.js',
   '/workspace.js',
+  '/qualitaet.js',
   '/app.js',
   '/manifest.json',
   '/icon-192.png',
