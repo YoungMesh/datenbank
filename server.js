@@ -1456,6 +1456,9 @@ async function initDatabase() {
       ON aufgaben_teilschritte(aufgabe_id, reihenfolge, id);
     `);
 
+    const { runMigrations } = require('./db/migrations');
+    await runMigrations(pool);
+
     console.log('Datenbank-Migrationen sind aktuell.');
 
     const users = await pool.query('SELECT email, passwort_hash FROM mitarbeiter WHERE aktiv = TRUE');
@@ -1483,14 +1486,19 @@ async function authMiddleware(req, res, next) {
   }
   try {
     const result = await pool.query(
-      'SELECT id, vorname, nachname, rolle, aktiv, freigegeben, token_version FROM mitarbeiter WHERE id = $1',
+      'SELECT id, vorname, nachname, rolle, abteilung_id, aktiv, freigegeben, token_version FROM mitarbeiter WHERE id = $1',
       [payload.id]
     );
     const user = result.rows[0];
     if (!user || !user.aktiv || !user.freigegeben || user.token_version !== payload.tv) {
       return res.status(401).json({ error: 'Sitzung abgelaufen oder ungültig' });
     }
-    req.user = { id: user.id, rolle: user.rolle, name: `${user.vorname} ${user.nachname}` };
+    req.user = {
+      id: user.id,
+      rolle: user.rolle,
+      abteilung_id: user.abteilung_id !== null ? Number(user.abteilung_id) : null,
+      name: `${user.vorname} ${user.nachname}`
+    };
     next();
   } catch (err) {
     console.error(err);
@@ -4383,6 +4391,19 @@ app.delete('/api/direkt-chats/:partnerId/dateien/:dateiId', authMiddleware, asyn
     client.release();
   }
 });
+
+const { createQualitaetRouter } = require('./routes/qualitaet');
+app.use('/api/qualitaet', createQualitaetRouter({
+  pool,
+  authMiddleware,
+  createRateLimiter,
+  sanitizeRichHtml,
+  stripHtmlToText,
+  sanitizeFilename,
+  sanitizeMimeType,
+  buildContentDisposition,
+  logVerlauf
+}));
 
 const PORT = process.env.PORT || 3000;
 initDatabase().then(() => {

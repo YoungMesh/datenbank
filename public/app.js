@@ -1172,6 +1172,7 @@ function updateViewTabsUI() {
   const isCal = activeView === 'calendar';
   const isProj = activeView === 'projects';
   const isMsg = activeView === 'messages';
+  const isQm = activeView === 'qualitaet';
   const isSettings = activeView === 'settings';
   const inOpenProj = isProj && typeof activeProjectId === 'number' && activeProjectId !== null;
   const projSub = inOpenProj ? activeProjectSubTab : null;
@@ -1182,6 +1183,7 @@ function updateViewTabsUI() {
   const calBtn = document.getElementById('tabViewCalendar');
   const projBtn = document.getElementById('tabViewProjects');
   const msgBtn = document.getElementById('tabViewMessages');
+  const qmBtn = document.getElementById('tabViewQualitaet');
   const setBtn = document.getElementById('navViewSettings');
 
   dashBtn?.classList.toggle('active', isDash);
@@ -1200,6 +1202,8 @@ function updateViewTabsUI() {
   projBtn?.setAttribute('aria-selected', String(isProj));
   msgBtn?.classList.toggle('active', isMsg);
   msgBtn?.setAttribute('aria-selected', String(isMsg));
+  qmBtn?.classList.toggle('active', isQm);
+  qmBtn?.setAttribute('aria-selected', String(isQm));
   setBtn?.classList.toggle('active', isSettings);
   setBtn?.setAttribute('aria-selected', String(isSettings));
 
@@ -1212,6 +1216,7 @@ function updateViewTabsUI() {
   const showProjMembers = inOpenProj && projSub === 'members';
 
   document.getElementById('dashboardView')?.classList.toggle('hidden', !isDash);
+  document.getElementById('qmWorkspace')?.classList.toggle('hidden', !isQm);
   document.getElementById('settingsView')?.classList.toggle('hidden', !isSettings);
   document.getElementById('tasksWorkspace').classList.toggle('hidden', !showTasksWs);
   document.getElementById('calendarWorkspace').classList.toggle('hidden', !showCalWs);
@@ -1242,7 +1247,7 @@ function setActiveView(view) {
   const isBoss = currentUser.rolle === 'vorgesetzter';
   const prevView = activeView;
   if (view === 'employees' && !isBoss) return;
-  const allowedViews = new Set(['dashboard', 'mine', 'employees', 'calendar', 'projects', 'messages', 'settings']);
+  const allowedViews = new Set(['dashboard', 'mine', 'employees', 'calendar', 'projects', 'messages', 'qualitaet', 'settings']);
   activeView = allowedViews.has(view) ? view : 'dashboard';
   if (typeof closeMobileSidebar === 'function') closeMobileSidebar();
 
@@ -1276,6 +1281,8 @@ function setActiveView(view) {
     if (typeof renderDashboard === 'function') renderDashboard();
     if (typeof loadProjects === 'function') loadProjects({ silent: true });
     if (typeof loadDirectConversations === 'function') loadDirectConversations({ silent: true });
+  } else if (activeView === 'qualitaet') {
+    if (typeof loadQualitaetData === 'function') loadQualitaetData();
   } else if (activeView === 'settings') {
     if (typeof renderSettingsView === 'function') renderSettingsView();
   } else if (activeView === 'mine' || activeView === 'employees') {

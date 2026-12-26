@@ -207,6 +207,18 @@
           </div>
 
           <div class="sidebar-group">
+            <div class="sidebar-group-label">Betrieb</div>
+            <button type="button" id="tabViewQualitaet" role="tab" aria-selected="false" data-onclick="setActiveView('qualitaet')" class="sidebar-nav-btn">
+              <svg class="sidebar-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <path d="m9 12 2 2 4-4"></path>
+              </svg>
+              <span class="sidebar-nav-label">Qualitätsmanagement</span>
+              <span id="navQmCount" class="sidebar-nav-badge is-zero">0</span>
+            </button>
+          </div>
+
+          <div class="sidebar-group">
             <div class="sidebar-group-label">Verwaltung</div>
             <button type="button" id="tabViewEmployees" role="tab" aria-selected="false" data-onclick="setActiveView('employees')" class="sidebar-nav-btn hidden" hidden>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -286,6 +298,7 @@
           <section id="dashboardView" class="view-enter" aria-label="Dashboard"></section>
 
           <section id="settingsView" class="hidden view-enter" aria-label="Einstellungen"></section>
+          <section id="qmWorkspace" class="hidden view-enter" aria-label="Qualitätsmanagement"></section>
 
           <section id="activeProjectHeader" class="hidden project-header-card mb-6" aria-label="Aktives Projekt"></section>
 
@@ -1072,6 +1085,7 @@
   <script src="projekte.js"></script>
   <script src="chat.js"></script>
   <script src="workspace.js"></script>
+  <script src="qualitaet.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
