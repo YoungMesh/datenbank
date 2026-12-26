@@ -97,6 +97,20 @@ function createMaterialRouter({
         const idx = params.length;
         conditions.push(`(m.vorgangsnummer ILIKE $${idx} OR m.titel ILIKE $${idx} OR m.lieferant_vorschlag ILIKE $${idx})`);
       }
+      if (isBoss(req.user) && req.query.abteilung_id && req.query.abteilung_id !== 'alle') {
+        const parsedAbt = Number(req.query.abteilung_id);
+        if (Number.isInteger(parsedAbt) && parsedAbt > 0) {
+          params.push(parsedAbt);
+          conditions.push(`m.abteilung_id = $${params.length}`);
+        }
+      }
+      if (req.query.projekt_id && req.query.projekt_id !== 'alle') {
+        const parsedProj = Number(req.query.projekt_id);
+        if (Number.isInteger(parsedProj) && parsedProj > 0) {
+          params.push(parsedProj);
+          conditions.push(`m.projekt_id = $${params.length}`);
+        }
+      }
       const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
       const result = await pool.query(
         `SELECT m.*,
@@ -242,6 +256,108 @@ function createMaterialRouter({
     } catch (err) {
       console.error('Material-Detail-Fehler:', err.message);
       res.status(500).json({ error: 'Anforderung konnte nicht geladen werden' });
+    }
+  });
+
+  // Entwurf / abgelehnte Anforderung bearbeiten (inkl. Positionen & Gesamtkosten)
+  router.patch('/anforderungen/:id', writeLimiter, async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Ungültige ID' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const curRes = await client.query('SELECT * FROM materialanforderungen WHERE id = $1 FOR UPDATE', [id]);
+      if (curRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Anforderung nicht gefunden' });
+      }
+      const cur = curRes.rows[0];
+      const boss = isBoss(req.user);
+      const isCreator = Number(cur.ersteller_id) === Number(req.user.id);
+      if (!boss && !isCreator) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Keine Berechtigung zum Bearbeiten' });
+      }
+      const editableByCreator = cur.status === 'entwurf' || cur.status === 'abgelehnt';
+      const editableByBoss = editableByCreator || cur.status === 'eingereicht' || cur.status === 'in_pruefung';
+      if (!(boss ? editableByBoss : editableByCreator)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Anforderungen in diesem Status können nicht mehr bearbeitet werden' });
+      }
+
+      const titel = req.body?.titel !== undefined
+        ? stripHtmlToText(sanitizeRichHtml(req.body.titel)).trim().slice(0, 200)
+        : cur.titel;
+      if (!titel) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Titel darf nicht leer sein' });
+      }
+      const begruendung = req.body?.begruendung !== undefined ? sanitizeRichHtml(req.body.begruendung) : cur.begruendung;
+      const benoetigtBis = req.body?.benoetigt_bis !== undefined ? parseValidDate(req.body.benoetigt_bis) : cur.benoetigt_bis;
+      if (benoetigtBis === undefined) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Ungültiges Datum' });
+      }
+      const prioritaet = VALID_PRIO.has(req.body?.prioritaet) ? req.body.prioritaet : cur.prioritaet;
+      const lieferant = req.body?.lieferant_vorschlag !== undefined
+        ? stripHtmlToText(req.body.lieferant_vorschlag).trim().slice(0, 160)
+        : cur.lieferant_vorschlag;
+      const abteilungId = req.body?.abteilung_id !== undefined
+        ? (req.body.abteilung_id ? Number(req.body.abteilung_id) : null)
+        : cur.abteilung_id;
+      const projektId = req.body?.projekt_id !== undefined
+        ? (req.body.projekt_id ? Number(req.body.projekt_id) : null)
+        : cur.projekt_id;
+
+      let totalCost = cur.geschaetzte_gesamtkosten;
+      if (Array.isArray(req.body?.positionen)) {
+        const cleanPos = req.body.positionen
+          .map(p => ({
+            bezeichnung: stripHtmlToText(sanitizeRichHtml(p?.bezeichnung || '')).trim().slice(0, 200),
+            artikelnummer: stripHtmlToText(p?.artikelnummer || '').trim().slice(0, 80),
+            menge: Number(p?.menge),
+            einheit: stripHtmlToText(p?.einheit || 'Stück').trim().slice(0, 40) || 'Stück',
+            einzelpreis: p?.einzelpreis_geschaetzt !== undefined && p?.einzelpreis_geschaetzt !== '' && p?.einzelpreis_geschaetzt !== null
+              ? Math.max(0, Number(p.einzelpreis_geschaetzt))
+              : null
+          }))
+          .filter(p => p.bezeichnung && Number.isFinite(p.menge) && p.menge > 0);
+        if (cleanPos.length === 0) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'Mindestens eine gültige Position erforderlich' });
+        }
+        await client.query('DELETE FROM materialanforderung_positionen WHERE anforderung_id = $1', [id]);
+        for (let i = 0; i < cleanPos.length; i += 1) {
+          const p = cleanPos[i];
+          await client.query(
+            `INSERT INTO materialanforderung_positionen (anforderung_id, bezeichnung, artikelnummer, menge, einheit, einzelpreis_geschaetzt, reihenfolge)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+            [id, p.bezeichnung, p.artikelnummer, p.menge, p.einheit, Number.isFinite(p.einzelpreis) ? p.einzelpreis : null, i]
+          );
+        }
+        totalCost = cleanPos.some(p => p.einzelpreis !== null && Number.isFinite(p.einzelpreis))
+          ? cleanPos.reduce((sum, p) => sum + ((p.einzelpreis || 0) * p.menge), 0)
+          : null;
+      }
+
+      const upd = await client.query(
+        `UPDATE materialanforderungen
+         SET titel = $1, begruendung = $2, benoetigt_bis = $3, prioritaet = $4,
+             lieferant_vorschlag = $5, abteilung_id = $6, projekt_id = $7,
+             geschaetzte_gesamtkosten = $8, aktualisiert_am = NOW()
+         WHERE id = $9
+         RETURNING *`,
+        [titel, begruendung, benoetigtBis, prioritaet, lieferant, abteilungId || null, projektId || null, totalCost, id]
+      );
+      await logMatVerlauf(client, id, req.user.id, 'system', null, titel, 'Anforderung aktualisiert.');
+      await client.query('COMMIT');
+      res.json(upd.rows[0]);
+    } catch (err) {
+      try { await client.query('ROLLBACK'); } catch (_) {}
+      console.error('Material-Patch-Fehler:', err.message);
+      res.status(500).json({ error: 'Anforderung konnte nicht aktualisiert werden' });
+    } finally {
+      client.release();
     }
   });
 

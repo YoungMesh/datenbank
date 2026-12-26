@@ -352,7 +352,7 @@ function createQualitaetRouter({
         return res.status(403).json({ error: 'Keine Berechtigung für diesen Qualitätsfall' });
       }
 
-      const [massnahmenRes, verlaufRes, dateienRes] = await Promise.all([
+      const [massnahmenRes, verlaufRes, dateienRes, verknRes] = await Promise.all([
         pool.query(
           `SELECT m.*,
                   CASE WHEN v.id IS NOT NULL THEN (v.vorname || ' ' || v.nachname) ELSE NULL END AS verantwortlich_name,
@@ -382,6 +382,14 @@ function createQualitaetRouter({
            WHERE d.fall_id = $1
            ORDER BY d.id DESC`,
           [fallId]
+        ),
+        pool.query(
+          `SELECT f.id, f.vorgangsnummer, f.titel, f.status, f.schweregrad
+           FROM qm_fall_verknuepfungen kv
+           JOIN qm_faelle f ON f.id = CASE WHEN kv.fall_id = $1 THEN kv.verknuepft_fall_id ELSE kv.fall_id END
+           WHERE kv.fall_id = $1 OR kv.verknuepft_fall_id = $1
+           ORDER BY f.id DESC`,
+          [fallId]
         )
       ]);
 
@@ -389,7 +397,8 @@ function createQualitaetRouter({
         fall: qmFall,
         massnahmen: massnahmenRes.rows,
         verlauf: verlaufRes.rows,
-        dateien: dateienRes.rows
+        dateien: dateienRes.rows,
+        verknuepfungen: verknRes.rows
       });
     } catch (err) {
       console.error('QM-Detail-Fehler:', err.message);
@@ -559,6 +568,7 @@ function createQualitaetRouter({
     const faelligAm = parseValidDate(req.body?.faellig_am);
     const verRaw = req.body?.verantwortlich_id;
     const verantwortlichId = verRaw ? Number(verRaw) : null;
+    const typ = req.body?.typ === 'vorbeuge' ? 'vorbeuge' : 'korrektur';
 
     if (!Number.isInteger(fallId) || fallId <= 0 || !beschreibung) {
       return res.status(400).json({ error: 'Beschreibung der Maßnahme ist erforderlich' });
@@ -587,12 +597,13 @@ function createQualitaetRouter({
       }
 
       const ins = await client.query(
-        `INSERT INTO qm_massnahmen (fall_id, beschreibung, verantwortlich_id, faellig_am, erstellt_von)
-         VALUES ($1, $2, $3, $4, $5)
+        `INSERT INTO qm_massnahmen (fall_id, typ, beschreibung, verantwortlich_id, faellig_am, erstellt_von)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING *`,
-        [fallId, beschreibung, verantwortlichId, faelligAm, req.user.id]
+        [fallId, typ, beschreibung, verantwortlichId, faelligAm, req.user.id]
       );
-      await logQmVerlauf(client, fallId, req.user.id, 'massnahme', null, beschreibung, `Korrekturmaßnahme angelegt: ${beschreibung}`);
+      const label = typ === 'vorbeuge' ? 'Vorbeugemaßnahme' : 'Korrekturmaßnahme';
+      await logQmVerlauf(client, fallId, req.user.id, 'massnahme', null, beschreibung, `${label} angelegt: ${beschreibung}`);
       await client.query('COMMIT');
       res.status(201).json(ins.rows[0]);
     } catch (err) {
@@ -601,6 +612,75 @@ function createQualitaetRouter({
       res.status(500).json({ error: 'Maßnahme konnte nicht gespeichert werden' });
     } finally {
       client.release();
+    }
+  });
+
+  // Qualitätsfälle miteinander verknüpfen
+  router.post('/faelle/:id/verknuepfungen', writeLimiter, async (req, res) => {
+    const fallId = Number(req.params.id);
+    if (!Number.isInteger(fallId) || fallId <= 0) {
+      return res.status(400).json({ error: 'Ungültige Fall-ID' });
+    }
+    const rawZielId = req.body?.verknuepft_fall_id ? Number(req.body.verknuepft_fall_id) : null;
+    const rawNummer = typeof req.body?.vorgangsnummer === 'string' ? req.body.vorgangsnummer.trim().toUpperCase() : '';
+    if (!rawZielId && !rawNummer) {
+      return res.status(400).json({ error: 'Bitte einen Ziel-Fall oder eine Vorgangsnummer angeben' });
+    }
+    try {
+      const srcRes = await pool.query('SELECT * FROM qm_faelle WHERE id = $1', [fallId]);
+      if (srcRes.rowCount === 0) return res.status(404).json({ error: 'Qualitätsfall nicht gefunden' });
+      if (!canAccessQmCase(req.user, srcRes.rows[0])) return res.status(403).json({ error: 'Keine Berechtigung' });
+
+      const dstRes = rawZielId
+        ? await pool.query('SELECT * FROM qm_faelle WHERE id = $1', [rawZielId])
+        : await pool.query('SELECT * FROM qm_faelle WHERE vorgangsnummer = $1', [rawNummer]);
+      if (dstRes.rowCount === 0) return res.status(404).json({ error: 'Zu verknüpfender Qualitätsfall nicht gefunden' });
+      const dst = dstRes.rows[0];
+      if (Number(dst.id) === fallId) {
+        return res.status(400).json({ error: 'Ein Qualitätsfall kann nicht mit sich selbst verknüpft werden' });
+      }
+      if (!canAccessQmCase(req.user, dst)) {
+        return res.status(403).json({ error: 'Keine Berechtigung für den Ziel-Qualitätsfall' });
+      }
+      const a = Math.min(fallId, Number(dst.id));
+      const b = Math.max(fallId, Number(dst.id));
+      await pool.query(
+        `INSERT INTO qm_fall_verknuepfungen (fall_id, verknuepft_fall_id, erstellt_von)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (fall_id, verknuepft_fall_id) DO NOTHING`,
+        [a, b, req.user.id]
+      );
+      await logQmVerlauf(pool, fallId, req.user.id, 'system', null, dst.vorgangsnummer, `Verknüpft mit ${dst.vorgangsnummer}`);
+      res.status(201).json({
+        id: Number(dst.id),
+        vorgangsnummer: dst.vorgangsnummer,
+        titel: dst.titel,
+        status: dst.status,
+        schweregrad: dst.schweregrad
+      });
+    } catch (err) {
+      console.error('QM-Verknüpfung-Fehler:', err.message);
+      res.status(500).json({ error: 'Verknüpfung konnte nicht gespeichert werden' });
+    }
+  });
+
+  router.delete('/faelle/:id/verknuepfungen/:zielId', writeLimiter, async (req, res) => {
+    const fallId = Number(req.params.id);
+    const zielId = Number(req.params.zielId);
+    if (!Number.isInteger(fallId) || fallId <= 0 || !Number.isInteger(zielId) || zielId <= 0) {
+      return res.status(400).json({ error: 'Ungültige ID' });
+    }
+    try {
+      const srcRes = await pool.query('SELECT * FROM qm_faelle WHERE id = $1', [fallId]);
+      if (srcRes.rowCount === 0) return res.status(404).json({ error: 'Qualitätsfall nicht gefunden' });
+      if (!canAccessQmCase(req.user, srcRes.rows[0])) return res.status(403).json({ error: 'Keine Berechtigung' });
+      const a = Math.min(fallId, zielId);
+      const b = Math.max(fallId, zielId);
+      await pool.query('DELETE FROM qm_fall_verknuepfungen WHERE fall_id = $1 AND verknuepft_fall_id = $2', [a, b]);
+      res.json({ success: true });
+    } catch (err) {
+      console.error('QM-Verknüpfung-Delete-Fehler:', err.message);
+      res.status(500).json({ error: 'Verknüpfung konnte nicht entfernt werden' });
     }
   });
 

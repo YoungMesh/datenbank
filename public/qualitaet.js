@@ -223,6 +223,7 @@
     const form = event?.target;
     if (!form) return;
     const payload = {
+      typ: form.typ?.value === 'vorbeuge' ? 'vorbeuge' : 'korrektur',
       beschreibung: form.beschreibung.value.trim(),
       faellig_am: form.faellig_am.value || null,
       verantwortlich_id: form.verantwortlich_id.value || null
@@ -233,10 +234,36 @@
         method: 'POST',
         body: JSON.stringify(payload)
       });
-      showToast('Korrekturmaßnahme angelegt.');
+      showToast(payload.typ === 'vorbeuge' ? 'Vorbeugemaßnahme angelegt.' : 'Korrekturmaßnahme angelegt.');
       await Promise.all([loadQualitaetData({ silent: true }), openQmDetail(fallId)]);
     } catch (err) {
       showToast(err.message || 'Maßnahme fehlgeschlagen', true);
+    }
+  }
+
+  async function addQmLink(fallId, event) {
+    if (event) event.preventDefault();
+    const form = event?.target;
+    const nr = form?.vorgangsnummer?.value?.trim();
+    if (!nr) return;
+    try {
+      const linked = await apiFetch(`/api/qualitaet/faelle/${fallId}/verknuepfungen`, {
+        method: 'POST',
+        body: JSON.stringify({ vorgangsnummer: nr })
+      });
+      showToast(`Mit ${linked.vorgangsnummer} verknüpft.`);
+      await openQmDetail(fallId);
+    } catch (err) {
+      showToast(err.message || 'Verknüpfung fehlgeschlagen', true);
+    }
+  }
+
+  async function removeQmLink(fallId, zielId) {
+    try {
+      await apiFetch(`/api/qualitaet/faelle/${fallId}/verknuepfungen/${zielId}`, { method: 'DELETE' });
+      await openQmDetail(fallId);
+    } catch (err) {
+      showToast(err.message || 'Konnte Verknüpfung nicht entfernen', true);
     }
   }
 
@@ -465,12 +492,15 @@
         </div>
 
         <div class="ops-section">
-          <h4 class="ops-section-title">Korrekturmaßnahmen (${massnahmen.length})</h4>
+          <h4 class="ops-section-title">Korrektur- &amp; Vorbeugemaßnahmen (${massnahmen.length})</h4>
           <div class="ops-list">
-            ${massnahmen.length === 0 ? '<div class="ops-empty-sm">Noch keine Korrekturmaßnahmen hinterlegt.</div>' : massnahmen.map(m => `
+            ${massnahmen.length === 0 ? '<div class="ops-empty-sm">Noch keine Maßnahmen hinterlegt.</div>' : massnahmen.map(m => `
               <div class="ops-list-item">
                 <div>
-                  <div class="ops-item-title">${escapeHtml(m.beschreibung)}</div>
+                  <div class="ops-item-title">
+                    <span class="ops-badge ${m.typ === 'vorbeuge' ? 'is-accent' : 'is-neutral'}">${m.typ === 'vorbeuge' ? 'Vorbeuge' : 'Korrektur'}</span>
+                    ${escapeHtml(m.beschreibung)}
+                  </div>
                   <div class="ops-item-meta">
                     Status: ${escapeHtml(m.status)}
                     ${m.verantwortlich_name ? `· ${escapeHtml(m.verantwortlich_name)}` : ''}
@@ -478,7 +508,7 @@
                     ${m.aufgabe_id ? `· Verknüpft mit Aufgabe #${Number(m.aufgabe_id)}` : ''}
                   </div>
                 </div>
-                <div class="ops-item-actions">
+                <div class="ops-item-actions ops-no-print">
                   <select class="ops-select-sm" data-onchange="updateQmMassnahmeStatus(${Number(m.id)}, this.value, ${Number(f.id)})">
                     <option value="offen" ${m.status === 'offen' ? 'selected' : ''}>Offen</option>
                     <option value="in_bearbeitung" ${m.status === 'in_bearbeitung' ? 'selected' : ''}>In Bearbeitung</option>
@@ -489,11 +519,38 @@
               </div>
             `).join('')}
           </div>
-          <form class="ops-inline-form" data-onsubmit="submitQmMassnahme(${Number(f.id)}, event)">
-            <input name="beschreibung" type="text" maxlength="500" placeholder="Neue Korrekturmaßnahme…" required />
+          <form class="ops-inline-form ops-no-print" data-onsubmit="submitQmMassnahme(${Number(f.id)}, event)">
+            <select name="typ" class="ops-select-sm">
+              <option value="korrektur">Korrekturmaßnahme</option>
+              <option value="vorbeuge">Vorbeugemaßnahme</option>
+            </select>
+            <input name="beschreibung" type="text" maxlength="500" placeholder="Neue Maßnahme…" required />
             <select name="verantwortlich_id"><option value="">Verantwortlicher…</option>${empOptions}</select>
             <input name="faellig_am" type="date" />
             <button type="submit" class="cal-primary-btn">Hinzufügen</button>
+          </form>
+        </div>
+
+        <div class="ops-section">
+          <h4 class="ops-section-title">Verknüpfte Qualitätsfälle (${Array.isArray(qmDetail.verknuepfungen) ? qmDetail.verknuepfungen.length : 0})</h4>
+          <div class="ops-list">
+            ${(!Array.isArray(qmDetail.verknuepfungen) || qmDetail.verknuepfungen.length === 0) ? '<div class="ops-empty-sm">Keine verknüpften Fälle vorhanden.</div>' : qmDetail.verknuepfungen.map(v => `
+              <div class="ops-list-item">
+                <div>
+                  <span class="ops-code">${escapeHtml(v.vorgangsnummer)}</span>
+                  <strong style="margin-left:6px;">${escapeHtml(v.titel)}</strong>
+                  <span class="ops-badge ${statusBadgeClass(v.status)}" style="margin-left:6px;">${escapeHtml(QM_STATUS_LABELS[v.status] || v.status)}</span>
+                </div>
+                <div class="ops-item-actions ops-no-print">
+                  <button type="button" data-onclick="openQmDetail(${Number(v.id)})" class="ds-btn-ghost">Öffnen</button>
+                  <button type="button" data-onclick="removeQmLink(${Number(f.id)}, ${Number(v.id)})" class="ds-btn-ghost" title="Verknüpfung entfernen">✕</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <form class="ops-inline-form ops-no-print" data-onsubmit="addQmLink(${Number(f.id)}, event)">
+            <input name="vorgangsnummer" type="text" maxlength="40" placeholder="Vorgangsnummer verknüpfen (z. B. QM-2026-0002)" required />
+            <button type="submit" class="ds-btn-ghost">Verknüpfen</button>
           </form>
         </div>
 
@@ -679,4 +736,6 @@
   window.createTaskFromQmMassnahme = createTaskFromQmMassnahme;
   window.uploadQmFile = uploadQmFile;
   window.downloadQmFile = downloadQmFile;
+  window.addQmLink = addQmLink;
+  window.removeQmLink = removeQmLink;
 })();

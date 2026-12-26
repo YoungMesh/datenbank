@@ -5,6 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
+    "test": "node --test tests/*.test.js",
     "build:css": "tailwindcss -i styles/tailwind.css -o public/tailwind.css --minify"
   },
   "dependencies": {

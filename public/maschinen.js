@@ -87,19 +87,82 @@
     renderMaschinenView();
   }
 
+  let mQr = null;
+
+  function getAuthHeader() {
+    const token = typeof getToken === 'function' ? getToken() : sessionStorage.getItem('becker_jwt');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
   async function openMaschineDetail(id) {
     mCreateOpen = false;
     mRepairOpen = false;
+    mQr = null;
     try {
-      mDetail = await apiFetch(`/api/maschinen/${Number(id)}`);
+      const [detail, qr] = await Promise.all([
+        apiFetch(`/api/maschinen/${Number(id)}`),
+        apiFetch(`/api/maschinen/${Number(id)}/qr`).catch(() => null)
+      ]);
+      mDetail = detail;
+      mQr = qr;
       renderMaschinenView();
     } catch (err) {
       showToast(err.message || 'Maschinenprofil konnte nicht geladen werden', true);
     }
   }
 
+  async function uploadMaschineDoc(maschineId, inputEl) {
+    const file = inputEl?.files?.[0];
+    if (!file) return;
+    const katEl = document.getElementById('maschineDocKategorie');
+    const kat = katEl ? katEl.value : 'sonstige';
+    const fd = new FormData();
+    fd.append('datei', file);
+    try {
+      const res = await fetch(`/api/maschinen/${maschineId}/dateien?kategorie=${encodeURIComponent(kat)}`, {
+        method: 'POST',
+        headers: getAuthHeader(),
+        body: fd
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Upload fehlgeschlagen');
+      showToast(`Dokument „${data.dateiname}“ hochgeladen.`);
+      await openMaschineDetail(maschineId);
+    } catch (err) {
+      showToast(err.message || 'Upload fehlgeschlagen', true);
+    } finally {
+      if (inputEl) inputEl.value = '';
+    }
+  }
+
+  async function downloadMaschineDoc(dateiId, dateiname) {
+    try {
+      const res = await fetch(`/api/maschinen/dateien/${dateiId}/download`, { headers: getAuthHeader() });
+      if (!res.ok) throw new Error('Download fehlgeschlagen');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = dateiname || 'datei';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      showToast(err.message || 'Download fehlgeschlagen', true);
+    }
+  }
+
   function closeMaschineDetail() {
     mDetail = null;
+    mQr = null;
     renderMaschinenView();
   }
 
@@ -310,6 +373,48 @@
           </div>
         </div>
 
+        ${mQr && mQr.dataUrl ? `
+          <div class="ops-section" style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+            <img src="${mQr.dataUrl}" alt="QR-Code ${escapeHtml(m.kennnummer)}" width="132" height="132" style="border:1px solid var(--ds-border-strong);border-radius:10px;background:#fff;padding:4px;" />
+            <div>
+              <h4 class="ops-section-title" style="margin-bottom:4px;">QR-Code / Asset-Etikett</h4>
+              <div class="ops-item-meta">Direktzugriff auf dieses Maschinenprofil beim Scannen vor Ort:</div>
+              <div class="ops-code" style="margin-top:6px;display:inline-block;">${escapeHtml(mQr.url)}</div>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="ops-section">
+          <div class="ops-section-head">
+            <h4 class="ops-section-title">Bilder &amp; Handbücher (${Array.isArray(mDetail.dateien) ? mDetail.dateien.length : 0})</h4>
+            <div class="ops-item-actions ops-no-print">
+              <select id="maschineDocKategorie" class="ops-select-sm">
+                <option value="handbuch">Handbuch</option>
+                <option value="bild">Bild</option>
+                <option value="sonstige">Sonstiges</option>
+              </select>
+              <label class="ds-btn-ghost" style="cursor:pointer;">
+                + Dokument hochladen
+                <input type="file" style="display:none;" data-onchange="uploadMaschineDoc(${Number(m.id)}, this)" />
+              </label>
+            </div>
+          </div>
+          <div class="ops-list">
+            ${(!Array.isArray(mDetail.dateien) || mDetail.dateien.length === 0) ? '<div class="ops-empty-sm">Noch keine Dokumente oder Bilder hinterlegt.</div>' : mDetail.dateien.map(d => `
+              <div class="ops-list-item">
+                <div>
+                  <div class="ops-item-title">
+                    <span class="ops-badge is-neutral">${escapeHtml(d.kategorie || 'sonstige')}</span>
+                    ${escapeHtml(d.dateiname)}
+                  </div>
+                  <div class="ops-item-meta">${formatBytes(d.groesse_bytes)} · ${escapeHtml(d.hochgeladen_von_name || '–')}</div>
+                </div>
+                <button type="button" data-onclick="downloadMaschineDoc(${Number(d.id)}, '${escapeHtml(d.dateiname).replace(/'/g, '')}')" class="ds-btn-ghost ops-no-print">↓ Download</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
         <div class="ops-section">
           <h4 class="ops-section-title">Präventive Wartungsintervalle (${intervalle.length})</h4>
           <div class="ops-list">
@@ -467,4 +572,6 @@
   window.updateWartungStatus = updateWartungStatus;
   window.createTaskFromWartung = createTaskFromWartung;
   window.changeMaschineStatus = changeMaschineStatus;
+  window.uploadMaschineDoc = uploadMaschineDoc;
+  window.downloadMaschineDoc = downloadMaschineDoc;
 })();

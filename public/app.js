@@ -1734,6 +1734,24 @@ async function enterPortal(user) {
   if (typeof refreshNotifications === 'function') refreshNotifications();
   if (typeof loadDashboardBetrieb === 'function') loadDashboardBetrieb();
   startBackgroundPoll();
+
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const linkView = params.get('view');
+    const linkId = Number(params.get('id'));
+    const allowedLinks = new Set(['maschinen', 'qualitaet', 'schichtberichte', 'material']);
+    if (linkView && allowedLinks.has(linkView)) {
+      setActiveView(linkView);
+      if (Number.isInteger(linkId) && linkId > 0) {
+        setTimeout(() => {
+          if (linkView === 'maschinen' && typeof openMaschineDetail === 'function') openMaschineDetail(linkId);
+          if (linkView === 'qualitaet' && typeof openQmDetail === 'function') openQmDetail(linkId);
+          if (linkView === 'schichtberichte' && typeof openSbDetail === 'function') openSbDetail(linkId);
+          if (linkView === 'material' && typeof openMaterialDetail === 'function') openMaterialDetail(linkId);
+        }, 120);
+      }
+    }
+  } catch (_) {}
 }
 
 function refreshTasks() {

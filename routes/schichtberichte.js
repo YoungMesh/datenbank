@@ -2,8 +2,13 @@ const express = require('express');
 const { isBoss, canAccessDepartment } = require('../middleware/permissions');
 const { createLinkedTask } = require('../services/taskService');
 const { notifyDepartment } = require('../services/notificationService');
+const {
+  parseSingleFileUpload,
+  storeFileChunks,
+  streamFileChunks
+} = require('../services/fileService');
 
-const VALID_SCHICHTEN = new Set(['frueh', 'spaet', 'nacht']);
+const VALID_SCHICHTEN = new Set(['frueh', 'spaet', 'nacht', 'tag']);
 const VALID_AMPEL = new Set(['ok', 'hinweis', 'problem']);
 const VALID_EINTRAG_KATEGORIEN = new Set(['information', 'problem', 'massnahme', 'offene_arbeit', 'uebergabehinweis']);
 const VALID_BESTAETIGUNG = new Set(['gelesen', 'uebernommen', 'rueckfrage']);
@@ -23,6 +28,9 @@ function createSchichtberichteRouter({
   createRateLimiter,
   sanitizeRichHtml,
   stripHtmlToText,
+  sanitizeFilename,
+  sanitizeMimeType,
+  buildContentDisposition,
   logVerlauf
 }) {
   const router = express.Router();
@@ -32,6 +40,13 @@ function createSchichtberichteRouter({
     max: 60,
     keyFn: (req) => `sb-write:${req.user?.id || req.ip || 'unknown'}`,
     message: 'Zu viele Änderungen bei Schichtberichten. Bitte kurz warten.'
+  });
+
+  const uploadLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 30,
+    keyFn: (req) => `sb-upload:${req.user?.id || req.ip || 'unknown'}`,
+    message: 'Zu viele Datei-Uploads bei Schichtberichten. Bitte später erneut versuchen.'
   });
 
   router.use(authMiddleware);
@@ -274,7 +289,7 @@ function createSchichtberichteRouter({
         return res.status(403).json({ error: 'Keine Berechtigung für diesen Schichtbericht' });
       }
 
-      const [eintraegeRes, bestRes] = await Promise.all([
+      const [eintraegeRes, bestRes, dateienRes] = await Promise.all([
         pool.query(
           `SELECT se.*,
                   a.titel AS aufgabe_titel, a.status AS aufgabe_status,
@@ -299,17 +314,92 @@ function createSchichtberichteRouter({
            WHERE sb.bericht_id = $1
            ORDER BY sb.bestaetigt_am DESC`,
           [id]
+        ),
+        pool.query(
+          `SELECT d.id, d.bericht_id, d.dateiname, d.mime_type, d.groesse_bytes, d.erstellt_am,
+                  CASE WHEN u.id IS NOT NULL THEN (u.vorname || ' ' || u.nachname) ELSE NULL END AS hochgeladen_von_name
+           FROM schichtbericht_dateien d
+           LEFT JOIN mitarbeiter u ON u.id = d.hochgeladen_von
+           WHERE d.bericht_id = $1
+           ORDER BY d.id DESC`,
+          [id]
         )
       ]);
 
       res.json({
         bericht,
         eintraege: eintraegeRes.rows,
-        bestaetigungen: bestRes.rows
+        bestaetigungen: bestRes.rows,
+        dateien: dateienRes.rows
       });
     } catch (err) {
       console.error('SB-Detail-Fehler:', err.message);
       res.status(500).json({ error: 'Schichtbericht konnte nicht geladen werden' });
+    }
+  });
+
+  // Datei-/Bild-Upload zu einem Schichtbericht
+  router.post('/:id/dateien', uploadLimiter, async (req, res) => {
+    const berichtId = Number(req.params.id);
+    if (!Number.isInteger(berichtId) || berichtId <= 0) return res.status(400).json({ error: 'Ungültige Berichts-ID' });
+    try {
+      const bRes = await pool.query('SELECT id, abteilung_id, ersteller_id FROM schichtberichte WHERE id = $1', [berichtId]);
+      if (bRes.rowCount === 0) return res.status(404).json({ error: 'Schichtbericht nicht gefunden' });
+      const b = bRes.rows[0];
+      if (!isBoss(req.user) && Number(b.ersteller_id) !== Number(req.user.id) && !canAccessDepartment(req.user, b.abteilung_id)) {
+        return res.status(403).json({ error: 'Keine Berechtigung' });
+      }
+      const uploaded = await parseSingleFileUpload(req, { sanitizeFilename, sanitizeMimeType });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const ins = await client.query(
+          `INSERT INTO schichtbericht_dateien (bericht_id, hochgeladen_von, dateiname, mime_type, groesse_bytes)
+           VALUES ($1,$2,$3,$4,$5)
+           RETURNING id, bericht_id, dateiname, mime_type, groesse_bytes, erstellt_am`,
+          [berichtId, req.user.id, uploaded.dateiname, uploaded.mimeType, uploaded.groesseBytes]
+        );
+        await storeFileChunks(client, 'schichtbericht_datei_chunks', ins.rows[0].id, uploaded.buffer);
+        await client.query('COMMIT');
+        res.status(201).json({ ...ins.rows[0], hochgeladen_von_name: req.user.name });
+      } catch (dbErr) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
+        throw dbErr;
+      } finally {
+        client.release();
+      }
+    } catch (err) {
+      if (err && err.status) return res.status(err.status).json({ error: err.message });
+      console.error('SB-Upload-Fehler:', err.message);
+      res.status(500).json({ error: 'Datei konnte nicht hochgeladen werden' });
+    }
+  });
+
+  // Sicherer Download eines Schichtbericht-Anhangs
+  router.get('/dateien/:dateiId/download', async (req, res) => {
+    const dateiId = Number(req.params.dateiId);
+    if (!Number.isInteger(dateiId) || dateiId <= 0) return res.status(400).json({ error: 'Ungültige Datei-ID' });
+    try {
+      const dRes = await pool.query(
+        `SELECT d.*, b.abteilung_id, b.ersteller_id
+         FROM schichtbericht_dateien d
+         JOIN schichtberichte b ON b.id = d.bericht_id
+         WHERE d.id = $1`,
+        [dateiId]
+      );
+      if (dRes.rowCount === 0) return res.status(404).json({ error: 'Datei nicht gefunden' });
+      const d = dRes.rows[0];
+      if (!isBoss(req.user) && Number(d.ersteller_id) !== Number(req.user.id) && !canAccessDepartment(req.user, d.abteilung_id)) {
+        return res.status(403).json({ error: 'Keine Berechtigung' });
+      }
+      res.setHeader('Content-Type', sanitizeMimeType(d.mime_type));
+      res.setHeader('Content-Disposition', buildContentDisposition(d.dateiname));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      await streamFileChunks(pool, 'schichtbericht_datei_chunks', d.id, res);
+    } catch (err) {
+      console.error('SB-Download-Fehler:', err.message);
+      if (!res.headersSent) res.status(500).json({ error: 'Download fehlgeschlagen' });
     }
   });
 

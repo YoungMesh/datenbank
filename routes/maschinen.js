@@ -7,9 +7,11 @@ const {
   streamFileChunks
 } = require('../services/fileService');
 const { notifyBosses, notifyUser } = require('../services/notificationService');
+const { generateQrSvg, generateQrDataUrl } = require('../services/qrService');
 
 const MASCHINEN_STATUS = new Set(['in_betrieb', 'wartung_erforderlich', 'in_wartung', 'ausser_betrieb']);
 const KRITIKALITAET = new Set(['niedrig', 'mittel', 'hoch', 'kritisch']);
+const MASCHINEN_DATEI_KATEGORIEN = new Set(['bild', 'handbuch', 'wartung', 'sonstige']);
 const INTERVALL_TAGE = {
   taeglich: 1,
   woechentlich: 7,
@@ -88,7 +90,8 @@ function createMaschinenRouter({
   sanitizeFilename,
   sanitizeMimeType,
   buildContentDisposition,
-  logVerlauf
+  logVerlauf,
+  appUrl = ''
 }) {
   const router = express.Router();
 
@@ -577,7 +580,7 @@ function createMaschinenRouter({
         return res.status(403).json({ error: 'Keine Berechtigung für diese Maschine' });
       }
 
-      const [intervalleRes, auftraegeRes, verlaufRes, mttrRes] = await Promise.all([
+      const [intervalleRes, auftraegeRes, verlaufRes, mttrRes, dateienRes] = await Promise.all([
         pool.query(
           `SELECT wi.*, CASE WHEN v.id IS NOT NULL THEN (v.vorname || ' ' || v.nachname) ELSE NULL END AS verantwortlich_name
            FROM wartungsintervalle wi
@@ -604,6 +607,15 @@ function createMaschinenRouter({
            FROM wartungsauftraege
            WHERE maschine_id = $1 AND status = 'abgeschlossen' AND dauer_minuten IS NOT NULL`,
           [id]
+        ),
+        pool.query(
+          `SELECT d.id, d.maschine_id, d.wartungsauftrag_id, d.kategorie, d.dateiname, d.mime_type, d.groesse_bytes, d.erstellt_am,
+                  CASE WHEN u.id IS NOT NULL THEN (u.vorname || ' ' || u.nachname) ELSE NULL END AS hochgeladen_von_name
+           FROM maschinen_dateien d
+           LEFT JOIN mitarbeiter u ON u.id = d.hochgeladen_von
+           WHERE d.maschine_id = $1
+           ORDER BY d.id DESC`,
+          [id]
         )
       ]);
 
@@ -612,11 +624,73 @@ function createMaschinenRouter({
         intervalle: intervalleRes.rows,
         auftraege: auftraegeRes.rows,
         verlauf: verlaufRes.rows,
+        dateien: dateienRes.rows,
         avg_mttr_min: mttrRes.rows[0]?.avg_mttr_min || null
       });
     } catch (err) {
       console.error('Maschinen-Detail-Fehler:', err.message);
       res.status(500).json({ error: 'Maschinenprofil konnte nicht geladen werden' });
+    }
+  });
+
+  // QR-Code (SVG / Data-URL) für direkten Deep-Link zur Maschine (CSP-konform, ohne externes CDN)
+  router.get('/:id/qr', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Ungültige Maschinen-ID' });
+    try {
+      const mRes = await pool.query('SELECT id, kennnummer, abteilung_id FROM maschinen WHERE id = $1', [id]);
+      if (mRes.rowCount === 0) return res.status(404).json({ error: 'Maschine nicht gefunden' });
+      const m = mRes.rows[0];
+      if (!canAccessDepartment(req.user, m.abteilung_id)) {
+        return res.status(403).json({ error: 'Keine Berechtigung für diese Maschine' });
+      }
+      const base = (appUrl || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+      const targetUrl = `${base}/?view=maschinen&id=${id}`;
+      const svg = generateQrSvg(targetUrl);
+      const dataUrl = generateQrDataUrl(targetUrl);
+      res.json({ url: targetUrl, kennnummer: m.kennnummer, svg, dataUrl });
+    } catch (err) {
+      console.error('QR-Fehler:', err.message);
+      res.status(500).json({ error: 'QR-Code konnte nicht erzeugt werden' });
+    }
+  });
+
+  // Bild / Handbuch / technisches Dokument direkt am Maschinenprofil hochladen
+  router.post('/:id/dateien', uploadLimiter, async (req, res) => {
+    const maschineId = Number(req.params.id);
+    if (!Number.isInteger(maschineId) || maschineId <= 0) return res.status(400).json({ error: 'Ungültige Maschinen-ID' });
+    const rawKat = typeof req.query?.kategorie === 'string' ? req.query.kategorie : 'sonstige';
+    const kategorie = MASCHINEN_DATEI_KATEGORIEN.has(rawKat) ? rawKat : 'sonstige';
+    try {
+      const mRes = await pool.query('SELECT id, abteilung_id FROM maschinen WHERE id = $1', [maschineId]);
+      if (mRes.rowCount === 0) return res.status(404).json({ error: 'Maschine nicht gefunden' });
+      if (!canAccessDepartment(req.user, mRes.rows[0].abteilung_id)) {
+        return res.status(403).json({ error: 'Keine Berechtigung für diese Maschine' });
+      }
+      const uploaded = await parseSingleFileUpload(req, { sanitizeFilename, sanitizeMimeType });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const ins = await client.query(
+          `INSERT INTO maschinen_dateien (maschine_id, wartungsauftrag_id, kategorie, hochgeladen_von, dateiname, mime_type, groesse_bytes)
+           VALUES ($1, NULL, $2, $3, $4, $5, $6)
+           RETURNING id, maschine_id, kategorie, dateiname, mime_type, groesse_bytes, erstellt_am`,
+          [maschineId, kategorie, req.user.id, uploaded.dateiname, uploaded.mimeType, uploaded.groesseBytes]
+        );
+        await storeFileChunks(client, 'maschinen_datei_chunks', ins.rows[0].id, uploaded.buffer);
+        await logMaschinenVerlauf(client, maschineId, req.user.id, 'DATEI', null, uploaded.dateiname, `Dokument (${kategorie}) hochgeladen: ${uploaded.dateiname}`);
+        await client.query('COMMIT');
+        res.status(201).json({ ...ins.rows[0], hochgeladen_von_name: req.user.name });
+      } catch (dbErr) {
+        try { await client.query('ROLLBACK'); } catch (_) {}
+        throw dbErr;
+      } finally {
+        client.release();
+      }
+    } catch (err) {
+      if (err && err.status) return res.status(err.status).json({ error: err.message });
+      console.error('Maschinen-Dokument-Upload-Fehler:', err.message);
+      res.status(500).json({ error: 'Dokument konnte nicht hochgeladen werden' });
     }
   });
 

@@ -4424,6 +4424,9 @@ app.use('/api/schichtberichte', createSchichtberichteRouter({
   createRateLimiter,
   sanitizeRichHtml,
   stripHtmlToText,
+  sanitizeFilename,
+  sanitizeMimeType,
+  buildContentDisposition,
   logVerlauf
 }));
 
@@ -4437,7 +4440,8 @@ app.use('/api/maschinen', createMaschinenRouter({
   sanitizeFilename,
   sanitizeMimeType,
   buildContentDisposition,
-  logVerlauf
+  logVerlauf,
+  appUrl: APP_URL
 }));
 
 const { createMaterialRouter } = require('./routes/material');
